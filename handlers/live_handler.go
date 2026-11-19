@@ -454,6 +454,17 @@ func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 			homeLogo = g.HomeTeam.LogoURL
 		}
 
+		whatIfAwayPct := g.AwayPickPercent()
+		whatIfHomePct := g.HomePickPercent()
+		whatIfConsensusID := consensusID
+
+		// Fair play: mask community pick distributions for games that haven't reached kickoff
+		if !isLocked && (currentUser == nil || !currentUser.IsAdmin()) {
+			whatIfAwayPct = 0
+			whatIfHomePct = 0
+			whatIfConsensusID = 0
+		}
+
 		whatIfGames = append(whatIfGames, WhatIfGame{
 			ID:              g.ID,
 			AwayID:          g.AwayTeamID,
@@ -470,10 +481,10 @@ func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 			HomeScore:       homeScoreVal,
 			IsLocked:        isLocked,
 			UserPickedID:    userPickedID,
-			ConsensusID:     consensusID,
+			ConsensusID:     whatIfConsensusID,
 			CurrentWinnerID: currentWinnerID,
-			AwayPickPercent: g.AwayPickPercent(),
-			HomePickPercent: g.HomePickPercent(),
+			AwayPickPercent: whatIfAwayPct,
+			HomePickPercent: whatIfHomePct,
 		})
 	}
 

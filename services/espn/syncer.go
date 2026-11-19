@@ -461,9 +461,11 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 func (s *Syncer) FetchCurrentWeekNumber() int {
 	season, _ := s.repo.GetActiveSeason(s.seasonYear)
 	var dbActiveWeekNum int
+	var activeWeekID int64
 	if season != nil {
 		if activeW, err := s.repo.GetActiveWeek(season.ID); err == nil && activeW != nil {
 			dbActiveWeekNum = activeW.WeekNumber
+			activeWeekID = activeW.ID
 		}
 	}
 
@@ -474,6 +476,24 @@ func (s *Syncer) FetchCurrentWeekNumber() int {
 		if dbActiveWeekNum > 0 {
 			if espnWk >= dbActiveWeekNum && espnWk <= dbActiveWeekNum+1 {
 				return espnWk
+			}
+			// If espnWk > dbActiveWeekNum+1, check if the active week in DB has already finished
+			// or if its last game took place in the past. If so, trust ESPN's forward progress.
+			if espnWk > dbActiveWeekNum+1 && espnWk <= 22 && activeWeekID > 0 {
+				games, gErr := s.repo.ListGamesByWeek(activeWeekID)
+				if gErr == nil && len(games) > 0 {
+					now := time.Now()
+					lastKickoff := games[0].KickoffTime
+					for _, g := range games {
+						if g.KickoffTime.After(lastKickoff) {
+							lastKickoff = g.KickoffTime
+						}
+					}
+					// If the active week's last game was more than 12 hours ago, the DB was simply paused/lagged
+					if now.After(lastKickoff.Add(12 * time.Hour)) {
+						return espnWk
+					}
+				}
 			}
 			// When ESPN reports out of plausible sequence (e.g. 18 during week 8 transition), trust DB
 			return dbActiveWeekNum

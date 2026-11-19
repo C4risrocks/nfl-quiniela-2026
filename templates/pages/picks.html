@@ -39,12 +39,14 @@
         },
         autoFillFavorites() {
             let filled = 0;
+            let pendingUnlocked = 0;
             const cards = document.querySelectorAll('[id^=\'game-card-\']');
             cards.forEach(card => {
                 const locked = card.getAttribute('data-locked') === 'true';
                 if (!locked) {
                     const pickInput = card.querySelector('input[name^=\'picked_team_\']');
                     if (!pickInput || !pickInput.value || pickInput.value.trim() === '') {
+                        pendingUnlocked++;
                         const favBtn = card.querySelector('button[data-is-community-fav=\'true\']');
                         if (favBtn) {
                             favBtn.click();
@@ -54,11 +56,15 @@
                 }
             });
             if (typeof updatePicksCounter === 'function') setTimeout(updatePicksCounter, 100);
+            let msg = 'Todos tus partidos disponibles ya tienen seleccionado un ganador.';
+            if (filled > 0) {
+                msg = `Se seleccionaron ${filled} favoritos de la comunidad en partidos pendientes.`;
+            } else if (pendingUnlocked > 0) {
+                msg = 'Los favoritos de la comunidad están protegidos por Fair Play hasta el kickoff de cada partido.';
+            }
             window.dispatchEvent(new CustomEvent('show-toast', {
                 detail: { 
-                    message: filled > 0 
-                        ? `Se seleccionaron ${filled} favoritos de la comunidad en partidos pendientes.` 
-                        : 'Todos tus partidos disponibles ya tienen seleccionado un ganador.', 
+                    message: msg, 
                     type: 'info' 
                 }
             }));

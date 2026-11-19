@@ -1286,6 +1286,7 @@
                         </div>
 
                         <!-- Visual Progress Bar for Community Pick Spread -->
+                        {{if and (or $.FeaturedGameLocked (and $.User $.User.IsAdmin)) (gt $fg.TotalPicks 0)}}
                         <div class="space-y-1.5 bg-zinc-950/80 p-3 rounded-xl border border-zinc-800/80">
                             <div class="flex justify-between text-xs font-mono font-bold">
                                 <span class="text-cyan-300 flex items-center space-x-1.5">
@@ -1308,6 +1309,23 @@
                                 </div>
                             </div>
                         </div>
+                        {{else if gt $fg.TotalPicks 0}}
+                        <div class="p-3 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-xs flex items-center justify-between text-zinc-400">
+                            <div class="flex items-center space-x-2">
+                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 shrink-0">
+                                    <i class="fa-solid fa-users mr-1 text-[9px]"></i>Consenso
+                                </span>
+                                <span class="inline-flex items-center space-x-1.5 text-[11px] font-mono text-zinc-400">
+                                    <i class="fa-solid fa-lock text-[9px] text-zinc-400"></i>
+                                    <span>Distribución de picks oculta hasta el kickoff</span>
+                                </span>
+                            </div>
+                            <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-mono text-zinc-500 bg-zinc-900/80 border border-zinc-800" title="La distribución de votos se revela al momento del kickoff">
+                                <i class="fa-solid fa-shield-halved text-[8px] text-cyan-400"></i>
+                                <span>Fair Play</span>
+                            </span>
+                        </div>
+                        {{end}}
 
                         <!-- User's Personal Pick Status on Featured Game -->
                         {{if $fg.UserPick}}
@@ -2178,7 +2196,8 @@
 
                     <!-- Game Card Actions: Stats Modal & Rivals Drawer -->
                     <div x-data="{ openCommunity: false }" class="mt-2.5 pt-2.5 border-t border-zinc-900/90 space-y-2">
-                        {{if gt $g.TotalPicks 0}}
+                        {{$isGameLocked := $g.IsGameOrWeekLocked $.CurrentTime $.LockMode nil}}
+                        {{if and (gt $g.TotalPicks 0) (or $isGameLocked (and $.User $.User.IsAdmin))}}
                             <!-- Mini Visual Consensus Split Bar -->
                             <div class="space-y-1">
                                 <div class="flex justify-between text-[10px] font-mono">
