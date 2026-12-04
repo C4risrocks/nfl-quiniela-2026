@@ -66,11 +66,37 @@ func TestNetworkConfiguration(t *testing.T) {
 		{false, nil, "https://127.0.0.1", true, false},
 		{false, nil, "https://[::1]:8443", true, false},
 		{false, nil, "http://quiniela.example.com", true, false},
-		{false, nil, "https://quiniela.example.com", true, true},
+		{false, nil, "https://quiniela.midominio.com", true, true},
+		{false, nil, "https://quiniela.midominio.com/", true, true},
+		// Origin only: no path, query or fragment (they would break email links)
+		{false, nil, "https://quiniela.midominio.com/app", true, false},
+		{false, nil, "https://quiniela.midominio.com/?x=1", true, false},
+		{false, nil, "https://quiniela.midominio.com/#frag", true, false},
+		{false, nil, "http://localhost:8080/sub", false, false},
+		// Production rejects private / local / reserved hosts
+		{false, nil, "https://10.0.0.5", true, false},
+		{false, nil, "https://192.168.1.20:8443", true, false},
+		{false, nil, "https://[fe80::1]", true, false},
+		{false, nil, "https://quiniela", true, false},
+		{false, nil, "https://quiniela.local", true, false},
+		{false, nil, "https://app.internal", true, false},
 	} {
 		err := validateNetworkConfig(tc.behind, tc.proxies, tc.base, tc.prod)
 		if (err == nil) != tc.valid {
 			t.Errorf("%+v: %v", tc, err)
 		}
+	}
+}
+
+func TestNormalizeAppBaseURL(t *testing.T) {
+	got, err := normalizeAppBaseURL("  HTTPS://Quiniela.MiDominio.com/  ", true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "https://quiniela.midominio.com" {
+		t.Fatalf("expected bare lowercase origin, got %q", got)
+	}
+	if got, _ := normalizeAppBaseURL("http://localhost:8080", false); got != "http://localhost:8080" {
+		t.Fatalf("development origin should be kept, got %q", got)
 	}
 }

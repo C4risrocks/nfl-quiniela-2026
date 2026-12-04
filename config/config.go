@@ -172,6 +172,7 @@ func LoadConfig() *Config {
 	if err := validateNetworkConfig(behindProxy, trustedProxies, appBaseURL, isProduction); err != nil {
 		log.Fatal(err)
 	}
+	appBaseURL, _ = normalizeAppBaseURL(appBaseURL, isProduction)
 	rateLimitAuth := getEnvAsInt("RATE_LIMIT_AUTH_PER_MIN", 10)
 	rateLimitGlobal := getEnvAsInt("RATE_LIMIT_GLOBAL_PER_MIN", 120)
 
@@ -249,23 +250,42 @@ func validateNetworkConfig(behindProxy bool, trustedProxies []string, appBaseURL
 			}
 		}
 	}
-	base, err := url.Parse(appBaseURL)
+	_, err := normalizeAppBaseURL(appBaseURL, isProduction)
+	return err
+}
+
+// normalizeAppBaseURL validates APP_BASE_URL and reduces it to a bare origin (scheme://host[:port]).
+// Email links are built by appending a path to this value, so a path, query or fragment would break
+// verification and password-reset links (a fragment would even keep the token from reaching the server).
+func normalizeAppBaseURL(raw string, isProduction bool) (string, error) {
+	base, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || base.Hostname() == "" || base.User != nil || (base.Scheme != "http" && base.Scheme != "https") {
-		return errors.New("APP_BASE_URL must be a valid HTTP(S) origin")
+		return "", errors.New("APP_BASE_URL must be a valid HTTP(S) origin")
+	}
+	if (base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || strings.Contains(raw, "#") {
+		return "", errors.New("APP_BASE_URL must be an origin only (scheme://host[:port]) without path, query or fragment")
 	}
 	if isProduction {
 		// APP_BASE_URL is the only source for links sent by email (password reset, verification)
 		// and the origin enforced by CSRF, so production must declare its real public HTTPS origin.
 		host := strings.ToLower(base.Hostname())
 		if base.Scheme != "https" {
-			return errors.New("APP_BASE_URL must use https in production")
+			return "", errors.New("APP_BASE_URL must use https in production")
 		}
-		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-			return errors.New("APP_BASE_URL must be the public origin in production, not localhost")
-		}
-		if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
-			return errors.New("APP_BASE_URL must be the public origin in production, not a loopback address")
+		if ip := net.ParseIP(host); ip != nil {
+			if ip.IsLoopback() || ip.IsUnspecified() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+				return "", errors.New("APP_BASE_URL must be a public origin in production, not a loopback, private or link-local address")
+			}
+		} else {
+			if host == "localhost" || !strings.Contains(host, ".") {
+				return "", errors.New("APP_BASE_URL must be a public hostname in production, not localhost or a single-label name")
+			}
+			for _, suffix := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa", ".test", ".invalid", ".example"} {
+				if strings.HasSuffix(host, suffix) {
+					return "", errors.New("APP_BASE_URL must be a public hostname in production, not a local or reserved domain")
+				}
+			}
 		}
 	}
-	return nil
+	return strings.ToLower(base.Scheme) + "://" + strings.ToLower(base.Host), nil
 }

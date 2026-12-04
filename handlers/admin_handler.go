@@ -470,7 +470,18 @@ func (h *AdminHandler) ToggleTiebreaker(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// The client sends the desired state ("is_tiebreaker"), which makes the request idempotent:
+	// retrying after a failed recalculation re-applies the same value instead of flipping it back.
+	// Requests without the field keep the legacy toggle behaviour.
 	newTiebreakerState := !game.IsTiebreaker
+	if desired := r.FormValue("is_tiebreaker"); desired != "" {
+		parsed, perr := strconv.ParseBool(desired)
+		if perr != nil {
+			http.Error(w, "Invalid is_tiebreaker value", http.StatusBadRequest)
+			return
+		}
+		newTiebreakerState = parsed
+	}
 	if err := h.repo.SetGameTiebreaker(gameID, newTiebreakerState); err != nil {
 		http.Error(w, "Error toggling tiebreaker", http.StatusInternalServerError)
 		return
