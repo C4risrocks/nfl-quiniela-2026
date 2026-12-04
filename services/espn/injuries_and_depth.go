@@ -233,7 +233,7 @@ func (c *Client) FetchAllNFLInjuries() (map[string][]*db.TeamInjury, error) {
 	}
 	injuriesCacheMu.Unlock()
 
-	url := "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
+	url := ESPNSiteAPIHost + "/apis/site/v2/sports/football/nfl/injuries"
 
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
@@ -344,7 +344,7 @@ func (c *Client) FetchTeamDepthChart(teamCode string) ([]*db.TeamDepthChartSlot,
 		return c.getFallbackDepthChart(normCode), nil
 	}
 
-	url := fmt.Sprintf("https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/%s/depthcharts", espnID)
+	url := fmt.Sprintf(ESPNSiteAPIHost + "/apis/site/v2/sports/football/nfl/teams/%s/depthcharts", espnID)
 
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {

@@ -43,7 +43,7 @@ var (
 	}
 )
 
-// ESPNStandingsRawResponse structures for decoding site.api.espn.com/apis/v2/sports/football/nfl/standings
+// ESPNStandingsRawResponse structures for decoding site.web.api.espn.com/apis/v2/sports/football/nfl/standings
 type ESPNStandingsRawResponse struct {
 	UID      string `json:"uid"`
 	Name     string `json:"name"`
@@ -136,7 +136,7 @@ func (c *Client) FetchNFLStandings(year int, currentYear int, teamMap map[string
 
 	baseURL := c.standingsURL
 	if baseURL == "" {
-		baseURL = "https://site.api.espn.com/apis/v2/sports/football/nfl/standings"
+		baseURL = ESPNSiteAPIHost + "/apis/v2/sports/football/nfl/standings"
 	}
 	url := fmt.Sprintf("%s?season=%d", baseURL, year)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -484,7 +484,7 @@ func (c *Client) FetchTeamSchedule(teamCode string, year int, teamMap map[string
 
 	baseURL := c.scheduleURL
 	if baseURL == "" {
-		baseURL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/%s/schedule"
+		baseURL = ESPNSiteAPIHost + "/apis/site/v2/sports/football/nfl/teams/%s/schedule"
 	}
 	var url string
 	if strings.Contains(baseURL, "%s") {

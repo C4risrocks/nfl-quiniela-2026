@@ -578,7 +578,9 @@ func (s *Syncer) StartBackgroundSync(ctx context.Context, defaultInterval time.D
 				}
 
 				for wNum := range weeksToSync {
-					_, _ = s.SyncWeek(wNum)
+					if _, err := s.SyncWeek(wNum); err != nil {
+						log.Printf("[Syncer] Background sync failed for Week %d: %v", wNum, err)
+					}
 				}
 
 				// 3. Periodic refresh of NFL Injuries (every 4 hours)
