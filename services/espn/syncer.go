@@ -130,15 +130,20 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 
 	var syncedGames []*db.Game
 	hasNewlyFinishedGames := false
+	// failedEvents counts ESPN events that could not be mapped or persisted. A week must never be
+	// closed while any of its scheduled games is missing, so these keep the week open for retries.
+	failedEvents := 0
 	for _, ev := range sb.Events {
 		event := ev
 		game, err := MapESPNEventToGame(&event, week.ID, teamMap)
 		if err != nil {
 			log.Printf("[Syncer] Warning mapping event %s (%s): %v", ev.ID, ev.ShortName, err)
+			failedEvents++
 			continue
 		}
 		if err := s.repo.UpsertGameByESPNID(game); err != nil {
 			log.Printf("[Syncer] Error upserting game %s: %v", ev.ID, err)
+			failedEvents++
 			continue
 		}
 
@@ -355,7 +360,9 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 
 	// Update week status based on synced games
 	if len(syncedGames) > 0 {
-		allFinal := true
+		// Only the complete ESPN schedule for the week may close it: every event must have been
+		// persisted in this run and every one of them must be final.
+		allFinal := failedEvents == 0 && len(syncedGames) == len(sb.Events)
 		hasLive := false
 		for _, g := range syncedGames {
 			if g.Status == "in_progress" {
@@ -450,6 +457,11 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 			_, _ = s.SyncTeamsStandings(s.seasonYear)
 			_ = s.SyncPowerRankingsAndFPI(s.seasonYear, weekNum)
 		}()
+	}
+
+	if failedEvents > 0 {
+		log.Printf("[Syncer] Partially synced Week %d: %d of %d games saved, %d failed (status: %s).", weekNum, len(syncedGames), len(sb.Events), failedEvents, week.Status)
+		return len(syncedGames), fmt.Errorf("partial sync for week %d: %d of %d ESPN events failed to map or save", weekNum, failedEvents, len(sb.Events))
 	}
 
 	log.Printf("[Syncer] Successfully synced %d games for Week %d (status: %s).", len(syncedGames), weekNum, week.Status)

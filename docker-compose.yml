@@ -30,7 +30,8 @@ services:
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
       - SMTP_FROM=${SMTP_FROM:-}
-      - APP_BASE_URL=${APP_BASE_URL:-http://localhost:8080}
+      # Required: exact public HTTPS origin (used for email links and CSRF origin checks)
+      - APP_BASE_URL=${APP_BASE_URL:?Set APP_BASE_URL to the public https origin}
       - ENABLE_REMINDERS=${ENABLE_REMINDERS:-true}
     volumes:
       # Named volume for Dokploy automated backups and persistent SQLite storage

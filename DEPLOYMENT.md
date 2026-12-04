@@ -123,7 +123,7 @@ Si prefieres usar una base de datos PostgreSQL gestionada por Dokploy en vez de 
 
 ## Origen público y proxies de confianza
 
-Configure `APP_BASE_URL` con el origen público exacto (esquema, hostname y puerto). Los POST usan Origin, después Referer; si ambos faltan, se exige Sec-Fetch-Site: same-origin. Un cliente CLI autenticado debe enviar Origin con ese valor. No existen equivalencias automáticas entre localhost y127.0.0.1 ni entre puertos.
+Configure `APP_BASE_URL` con el origen público exacto (esquema, hostname y puerto). En producción (`APP_ENV=production`, o contenedor con `/app/data`) es obligatorio y debe ser un origen `https://` público: el arranque falla con `localhost`, loopback o `http://`. Es la única fuente de los enlaces enviados por correo (verificación, recuperación y recordatorios); las cabeceras `Host` y `X-Forwarded-Host` nunca se usan para construirlos. Los POST usan Origin, después Referer; si ambos faltan, se exige Sec-Fetch-Site: same-origin. Un cliente CLI autenticado debe enviar Origin con ese valor. No existen equivalencias automáticas entre localhost y127.0.0.1 ni entre puertos.
 
 Acceso directo: `BEHIND_PROXY=false`; las cabeceras reenviadas se ignoran. Detrás de Traefik u otro proxy: `BEHIND_PROXY=true` y `TRUSTED_PROXIES` con las IP/CIDR exactas del proxy que conecta al contenedor. La lista es exhaustiva: no se confía automáticamente en loopback ni en redes privadas. Valores vacíos o inválidos impiden el arranque. Restrinja además el acceso de red al backend. El esquema HTTPS reenviado solo se acepta desde esos proxies.
 

@@ -436,9 +436,24 @@ func (r *Repository) ResetPasswordWithToken(token, newPasswordHash string) error
 	if err != nil {
 		return err
 	}
-	query := `UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires_at = NULL, token_version = token_version + 1 WHERE id = ?`
-	_, err = r.db.Exec(query, newPasswordHash, u.ID)
-	return err
+	return r.consumeResetToken(u.ID, token, newPasswordHash)
+}
+
+// consumeResetToken atomically applies the new password only while this exact token is still
+// stored for the user, so two concurrent submissions (or a token replaced between validation
+// and write) cannot both succeed.
+func (r *Repository) consumeResetToken(userID int64, token, newPasswordHash string) error {
+	query := `UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires_at = NULL, token_version = token_version + 1 WHERE id = ? AND reset_token = ?`
+	res, err := r.db.Exec(query, newPasswordHash, userID, token)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return fmt.Errorf("el enlace de restablecimiento ya fue utilizado o reemplazado. Por favor solicita uno nuevo")
+	}
+	return nil
 }
 
 func (r *Repository) UpdateUserPassword(userID int64, newPasswordHash string) error {

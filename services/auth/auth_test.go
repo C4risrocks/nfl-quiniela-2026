@@ -104,7 +104,7 @@ func TestCookieSecureFlagOnHTTPS(t *testing.T) {
 	// 1. Plain HTTP request: Secure should be false
 	recPlain := httptest.NewRecorder()
 	reqPlain := httptest.NewRequest(http.MethodGet, "http://example.com/login", nil)
-	authService.SetSessionCookie(recPlain, 100, reqPlain)
+	authService.SetSessionCookie(recPlain, &db.User{ID: 100, TokenVersion: 1}, reqPlain)
 
 	cookiePlain := recPlain.Result().Cookies()[0]
 	if cookiePlain.Secure {
@@ -116,7 +116,7 @@ func TestCookieSecureFlagOnHTTPS(t *testing.T) {
 	reqProxy := httptest.NewRequest(http.MethodGet, "http://example.com/login", nil)
 	reqProxy.Header.Set("X-Forwarded-Proto", "https")
 	reqProxy.RemoteAddr = "172.18.0.2:1234"
-	security.NewClientIPResolver([]string{"172.18.0.2"}, true).Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { authService.SetSessionCookie(w, 100, r) })).ServeHTTP(recProxy, reqProxy)
+	security.NewClientIPResolver([]string{"172.18.0.2"}, true).Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { authService.SetSessionCookie(w, &db.User{ID: 100, TokenVersion: 1}, r) })).ServeHTTP(recProxy, reqProxy)
 
 	cookieProxy := recProxy.Result().Cookies()[0]
 	if !cookieProxy.Secure {
@@ -127,10 +127,51 @@ func TestCookieSecureFlagOnHTTPS(t *testing.T) {
 	recTLS := httptest.NewRecorder()
 	reqTLS := httptest.NewRequest(http.MethodGet, "https://example.com/login", nil)
 	reqTLS.TLS = &tls.ConnectionState{}
-	authService.SetSessionCookie(recTLS, 100, reqTLS)
+	authService.SetSessionCookie(recTLS, &db.User{ID: 100, TokenVersion: 1}, reqTLS)
 
 	cookieTLS := recTLS.Result().Cookies()[0]
 	if !cookieTLS.Secure {
 		t.Errorf("Expected Secure=true for direct TLS connection, got %v", cookieTLS.Secure)
+	}
+}
+
+// A login that verified the old password must not receive a cookie carrying the
+// token version bumped by a password reset that landed in between.
+func TestSetSessionCookie_UsesVerifiedRowVersion(t *testing.T) {
+	database, err := db.InitDB("sqlite", filepath.Join(t.TempDir(), "race.db"))
+	if err != nil {
+		t.Fatalf("InitDB failed: %v", err)
+	}
+	defer database.Close()
+	repo := db.NewRepository(database)
+	if err := db.SeedDatabase(repo, "admin", "admin@example.com", "adminpass", 2026); err != nil {
+		t.Fatalf("SeedDatabase failed: %v", err)
+	}
+	authService := NewAuthService(repo, "test-super-secret-key-1234")
+
+	if _, err := authService.Register("raceuser", "race@example.com", "oldpassword"); err != nil {
+		t.Fatalf("Register failed: %v", err)
+	}
+	verified, err := authService.Authenticate("raceuser", "oldpassword")
+	if err != nil {
+		t.Fatalf("Authenticate failed: %v", err)
+	}
+
+	// Concurrent reset bumps token_version after credentials were checked.
+	newHash, _ := authService.HashPassword("newpassword")
+	if err := repo.UpdateUserPassword(verified.ID, newHash); err != nil {
+		t.Fatalf("UpdateUserPassword failed: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	authService.SetSessionCookie(rec, verified, httptest.NewRequest(http.MethodPost, "/login", nil))
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected session cookie")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/picks", nil)
+	req.AddCookie(cookies[0])
+	if u := authService.ExtractUserFromRequest(req); u != nil {
+		t.Fatalf("cookie issued from a pre-reset login must be rejected, got user %d", u.ID)
 	}
 }

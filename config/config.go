@@ -168,7 +168,8 @@ func LoadConfig() *Config {
 			}
 		}
 	}
-	if err := validateNetworkConfig(behindProxy, trustedProxies, appBaseURL); err != nil {
+	isProduction := envMode == "production" || envMode == "prod"
+	if err := validateNetworkConfig(behindProxy, trustedProxies, appBaseURL, isProduction); err != nil {
 		log.Fatal(err)
 	}
 	rateLimitAuth := getEnvAsInt("RATE_LIMIT_AUTH_PER_MIN", 10)
@@ -235,7 +236,7 @@ func getEnvAsBool(key string, fallback bool) bool {
 	return val
 }
 
-func validateNetworkConfig(behindProxy bool, trustedProxies []string, appBaseURL string) error {
+func validateNetworkConfig(behindProxy bool, trustedProxies []string, appBaseURL string, isProduction bool) error {
 	if behindProxy {
 		if len(trustedProxies) == 0 {
 			return errors.New("BEHIND_PROXY=true requires explicit TRUSTED_PROXIES")
@@ -251,6 +252,20 @@ func validateNetworkConfig(behindProxy bool, trustedProxies []string, appBaseURL
 	base, err := url.Parse(appBaseURL)
 	if err != nil || base.Hostname() == "" || base.User != nil || (base.Scheme != "http" && base.Scheme != "https") {
 		return errors.New("APP_BASE_URL must be a valid HTTP(S) origin")
+	}
+	if isProduction {
+		// APP_BASE_URL is the only source for links sent by email (password reset, verification)
+		// and the origin enforced by CSRF, so production must declare its real public HTTPS origin.
+		host := strings.ToLower(base.Hostname())
+		if base.Scheme != "https" {
+			return errors.New("APP_BASE_URL must use https in production")
+		}
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+			return errors.New("APP_BASE_URL must be the public origin in production, not localhost")
+		}
+		if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+			return errors.New("APP_BASE_URL must be the public origin in production, not a loopback address")
+		}
 	}
 	return nil
 }

@@ -67,7 +67,7 @@ func (h *AuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.authService.SetSessionCookie(w, user.ID, r)
+	h.authService.SetSessionCookie(w, user, r)
 	if !user.EmailVerified && !user.IsAdmin() && !user.IsBot() {
 		http.Redirect(w, r, "/verify-email-pending", http.StatusSeeOther)
 		return
@@ -142,7 +142,7 @@ func (h *AuthHandler) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		}(user, token, baseURL)
 	}
 
-	h.authService.SetSessionCookie(w, user.ID, r)
+	h.authService.SetSessionCookie(w, user, r)
 	http.Redirect(w, r, "/verify-email-pending?registered=1", http.StatusSeeOther)
 }
 
@@ -349,34 +349,12 @@ func (h *AuthHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// getBaseURLFromRequest detects the true public base URL from HTTP headers (Traefik/Dokploy reverse proxy)
-// with automatic fallback to the configured defaultBaseURL.
-func getBaseURLFromRequest(r *http.Request, defaultBaseURL string) string {
-	proto := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" || r.Header.Get("X-Forwarded-Ssl") == "on" {
-		proto = "https"
-	}
-
-	host := r.Header.Get("X-Forwarded-Host")
-	if host == "" {
-		host = r.Host
-	}
-
-	// 1. If incoming request comes from a real domain or public IP, use it directly
-	if host != "" && !strings.HasPrefix(host, "localhost") && !strings.HasPrefix(host, "127.0.0.1") {
-		return fmt.Sprintf("%s://%s", proto, host)
-	}
-
-	// 2. If defaultBaseURL is explicitly configured to a real domain, use it
-	if defaultBaseURL != "" && !strings.Contains(defaultBaseURL, "localhost") && !strings.Contains(defaultBaseURL, "127.0.0.1") {
-		return strings.TrimRight(defaultBaseURL, "/")
-	}
-
-	// 3. Fallback to host from request (e.g. localhost during dev)
-	if host != "" {
-		return fmt.Sprintf("%s://%s", proto, host)
-	}
-
-	return strings.TrimRight(defaultBaseURL, "/")
+// getBaseURLFromRequest returns the public base URL used to build links sent by email
+// (password reset, email verification, reminders). It deliberately ignores Host and
+// X-Forwarded-Host: those headers can be influenced by the client, and a reset link
+// pointing at a foreign host would hand the token to that host. APP_BASE_URL is
+// validated at startup (an https public origin in production).
+func getBaseURLFromRequest(_ *http.Request, configuredBaseURL string) string {
+	return strings.TrimRight(configuredBaseURL, "/")
 }
 

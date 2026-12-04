@@ -51,9 +51,24 @@ func TestNetworkConfiguration(t *testing.T) {
 		behind  bool
 		proxies []string
 		base    string
+		prod    bool
 		valid   bool
-	}{{false, nil, "http://localhost:8080", true}, {true, nil, "https://example.com", false}, {true, []string{"bad"}, "https://example.com", false}, {true, []string{"172.18.0.2", "2001:db8::/32"}, "https://example.com", true}, {false, nil, "https://user:pass@example.com", false}, {false, nil, "file:///tmp/app", false}} {
-		err := validateNetworkConfig(tc.behind, tc.proxies, tc.base)
+	}{
+		{false, nil, "http://localhost:8080", false, true},
+		{true, nil, "https://example.com", false, false},
+		{true, []string{"bad"}, "https://example.com", false, false},
+		{true, []string{"172.18.0.2", "2001:db8::/32"}, "https://example.com", false, true},
+		{false, nil, "https://user:pass@example.com", false, false},
+		{false, nil, "file:///tmp/app", false, false},
+		// Production requires the real public HTTPS origin
+		{false, nil, "http://localhost:8080", true, false},
+		{false, nil, "https://localhost", true, false},
+		{false, nil, "https://127.0.0.1", true, false},
+		{false, nil, "https://[::1]:8443", true, false},
+		{false, nil, "http://quiniela.example.com", true, false},
+		{false, nil, "https://quiniela.example.com", true, true},
+	} {
+		err := validateNetworkConfig(tc.behind, tc.proxies, tc.base, tc.prod)
 		if (err == nil) != tc.valid {
 			t.Errorf("%+v: %v", tc, err)
 		}

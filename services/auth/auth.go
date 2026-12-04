@@ -206,7 +206,11 @@ func (s *AuthService) ValidateSessionToken(token string) (int64, int, error) {
 
 // SetSessionCookie sets a secure HTTP-only cookie with the session token.
 // If req is provided, the Secure flag is dynamically determined based on TLS / HTTPS headers (A06).
-func (s *AuthService) SetSessionCookie(w http.ResponseWriter, userID int64, req ...*http.Request) {
+//
+// The token is bound to the TokenVersion of the same user row whose credentials were verified.
+// Re-reading the version here would let a login that checked the old password receive a cookie
+// carrying the version bumped by a concurrent password reset.
+func (s *AuthService) SetSessionCookie(w http.ResponseWriter, user *db.User, req ...*http.Request) {
 	secure := false
 	if len(req) > 0 && req[0] != nil {
 		r := req[0]
@@ -215,7 +219,11 @@ func (s *AuthService) SetSessionCookie(w http.ResponseWriter, userID int64, req 
 		}
 	}
 
-	token := s.GenerateSessionToken(userID, 30*24*time.Hour)
+	version := user.TokenVersion
+	if version < 1 {
+		version = 1
+	}
+	token := s.GenerateSessionToken(user.ID, 30*24*time.Hour, version)
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    token,
