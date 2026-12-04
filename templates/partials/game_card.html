@@ -11,6 +11,7 @@
 {{$isAdmin := and $user $user.IsAdmin}}
 {{$canUseAIAutofill := hasFeatureAccess $user .FeatureFlags "ai_autofill"}}
 {{$canViewBotPick := or $locked $isAdmin}}
+{{$canViewDistribution := or $locked $isAdmin}}
 {{$canEmbedAIForAutofill := or $canViewBotPick $canUseAIAutofill}}
 
 <div id="game-card-{{.Game.ID}}" 
@@ -118,12 +119,12 @@
                         <span class="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
                     </span>
                     <span>EN VIVO</span>
-                    {{if .Game.StatusDetail}}<span class="text-red-300 font-mono">({{.Game.StatusDetail}})</span>{{end}}
+                    <span data-status-detail="{{.Game.ID}}" class="text-red-300 font-mono">{{if .Game.StatusDetail}}({{.Game.StatusDetail}}){{end}}</span>
                     <i class="fa-solid fa-arrow-up-right-from-square text-[9px] text-red-400/70 group-hover:text-red-300 transition-colors ml-0.5"></i>
                 </a>
             {{else if eq .Game.Status "final"}}
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-800 text-[11px] font-medium">
-                    FINAL {{if .Game.StatusDetail}}• {{.Game.StatusDetail}}{{end}}
+                    FINAL <span data-status-detail="{{.Game.ID}}">{{if .Game.StatusDetail}}• {{.Game.StatusDetail}}{{end}}</span>
                 </span>
             {{else}}
                 <span class="text-zinc-400 font-mono text-[11px] flex items-center">
@@ -197,7 +198,7 @@
                     @click="selectTeam('{{.Game.AwayTeamID}}')"
                     {{if $locked}}disabled{{end}}
                     data-team-id="{{.Game.AwayTeamID}}"
-                    data-is-community-fav="{{if eq .Game.CommunityFavoriteTeamID .Game.AwayTeamID}}true{{else}}false{{end}}"
+                    data-is-community-fav="{{if and $canViewDistribution (eq .Game.CommunityFavoriteTeamID .Game.AwayTeamID)}}true{{else}}false{{end}}"
                     :class="(pickedTeam == '{{.Game.AwayTeamID}}' ? 'bg-zinc-900 border-white/60 ring-1 ring-white/30 shadow-md scale-[1.01]' : 'bg-zinc-950/60 border-[#222222] hover:border-zinc-700 hover:bg-zinc-900/60') + (typeof viewMode !== 'undefined' && viewMode === 'compact' ? ' !p-2 min-h-[46px]' : ' min-h-[54px]')"
                     class="w-full p-2.5 sm:p-3 rounded-xl border transition-all relative group {{if $awayPicked}}bg-zinc-900 border-white/60 ring-1 ring-white/30 shadow-md{{else}}bg-zinc-950/60 border-[#222222]{{end}} {{if $locked}}cursor-default opacity-80{{else}}cursor-pointer hover:scale-[1.01]{{end}}">
                 
@@ -235,7 +236,7 @@
                 {{if or (eq .Game.Status "in_progress") (eq .Game.Status "final")}}
                     <div class="mt-2 pt-1.5 border-t border-zinc-800/80 flex items-center justify-between text-xs w-full">
                         <span class="text-zinc-500 font-medium">Marcador</span>
-                        <span class="font-mono font-bold text-sm text-white">{{if .Game.AwayScore}}{{.Game.AwayScore}}{{else}}0{{end}}</span>
+                        <span data-score-away="{{.Game.ID}}" class="font-mono font-bold text-sm text-white">{{if .Game.AwayScore}}{{.Game.AwayScore}}{{else}}0{{end}}</span>
                     </div>
                 {{end}}
             </button>
@@ -252,7 +253,7 @@
                     @click="selectTeam('{{.Game.HomeTeamID}}')"
                     {{if $locked}}disabled{{end}}
                     data-team-id="{{.Game.HomeTeamID}}"
-                    data-is-community-fav="{{if eq .Game.CommunityFavoriteTeamID .Game.HomeTeamID}}true{{else}}false{{end}}"
+                    data-is-community-fav="{{if and $canViewDistribution (eq .Game.CommunityFavoriteTeamID .Game.HomeTeamID)}}true{{else}}false{{end}}"
                     :class="(pickedTeam == '{{.Game.HomeTeamID}}' ? 'bg-zinc-900 border-white/60 ring-1 ring-white/30 shadow-md scale-[1.01]' : 'bg-zinc-950/60 border-[#222222] hover:border-zinc-700 hover:bg-zinc-900/60') + (typeof viewMode !== 'undefined' && viewMode === 'compact' ? ' !p-2 min-h-[46px]' : ' min-h-[54px]')"
                     class="w-full p-2.5 sm:p-3 rounded-xl border transition-all relative group {{if $homePicked}}bg-zinc-900 border-white/60 ring-1 ring-white/30 shadow-md{{else}}bg-zinc-950/60 border-[#222222]{{end}} {{if $locked}}cursor-default opacity-80{{else}}cursor-pointer hover:scale-[1.01]{{end}}">
                 
@@ -289,7 +290,7 @@
 
                 {{if or (eq .Game.Status "in_progress") (eq .Game.Status "final")}}
                     <div class="mt-2 pt-1.5 border-t border-zinc-800/80 flex items-center justify-between text-xs w-full">
-                        <span class="font-mono font-bold text-sm text-white">{{if .Game.HomeScore}}{{.Game.HomeScore}}{{else}}0{{end}}</span>
+                        <span data-score-home="{{.Game.ID}}" class="font-mono font-bold text-sm text-white">{{if .Game.HomeScore}}{{.Game.HomeScore}}{{else}}0{{end}}</span>
                         <span class="text-zinc-500 font-medium">Marcador</span>
                     </div>
                 {{end}}
@@ -533,23 +534,42 @@
 
     <!-- Community Consensus Breakdown Bar -->
     {{if gt .Game.TotalPicks 0}}
-        <div class="my-2 px-1 text-[10px] font-mono text-zinc-400">
-            <div class="flex items-center justify-between mb-1">
-                <span class="flex items-center space-x-1 {{if eq .Game.CommunityFavoriteTeamID .Game.AwayTeamID}}text-cyan-400 font-bold{{end}}">
-                    {{if eq .Game.CommunityFavoriteTeamID .Game.AwayTeamID}}<i class="fa-solid fa-crown text-[8px] text-amber-400"></i>{{end}}
-                    <span>{{.Game.AwayTeam.Code}} {{.Game.AwayPickPct}}%</span>
-                </span>
-                <span class="text-zinc-400 text-[10px]">{{.Game.TotalPicks}} votos comunidad</span>
-                <span class="flex items-center space-x-1 {{if eq .Game.CommunityFavoriteTeamID .Game.HomeTeamID}}text-amber-400 font-bold{{end}}">
-                    <span>{{.Game.HomePickPct}}% {{.Game.HomeTeam.Code}}</span>
-                    {{if eq .Game.CommunityFavoriteTeamID .Game.HomeTeamID}}<i class="fa-solid fa-crown text-[8px] text-amber-400"></i>{{end}}
+        {{if $canViewDistribution}}
+            <div class="my-2 px-1 text-[10px] font-mono text-zinc-400">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="flex items-center space-x-1 {{if eq .Game.CommunityFavoriteTeamID .Game.AwayTeamID}}text-cyan-400 font-bold{{end}}">
+                        {{if eq .Game.CommunityFavoriteTeamID .Game.AwayTeamID}}<i class="fa-solid fa-crown text-[8px] text-amber-400"></i>{{end}}
+                        <span>{{.Game.AwayTeam.Code}} {{.Game.AwayPickPct}}%</span>
+                    </span>
+                    <span class="text-zinc-400 text-[10px]">{{.Game.TotalPicks}} votos comunidad</span>
+                    <span class="flex items-center space-x-1 {{if eq .Game.CommunityFavoriteTeamID .Game.HomeTeamID}}text-amber-400 font-bold{{end}}">
+                        <span>{{.Game.HomePickPct}}% {{.Game.HomeTeam.Code}}</span>
+                        {{if eq .Game.CommunityFavoriteTeamID .Game.HomeTeamID}}<i class="fa-solid fa-crown text-[8px] text-amber-400"></i>{{end}}
+                    </span>
+                </div>
+                <div class="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden flex border border-zinc-800/80">
+                    <div class="bg-cyan-500/80 h-full transition-all" style="width: {{.Game.AwayPickPct}}%;"></div>
+                    <div class="bg-amber-500/80 h-full transition-all" style="width: {{.Game.HomePickPct}}%;"></div>
+                </div>
+            </div>
+        {{else}}
+            <!-- Fair Play Shield: Community pick distribution is hidden until kickoff -->
+            <div class="my-2 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-xs shadow-inner flex items-center justify-between text-zinc-400">
+                <div class="flex items-center space-x-2">
+                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 shrink-0">
+                        <i class="fa-solid fa-users mr-1 text-[9px]"></i>Comunidad
+                    </span>
+                    <span class="inline-flex items-center space-x-1.5 text-[11px] font-mono text-zinc-400">
+                        <i class="fa-solid fa-lock text-[9px] text-zinc-400"></i>
+                        <span>Distribución de picks oculta hasta el kickoff</span>
+                    </span>
+                </div>
+                <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-mono text-zinc-500 bg-zinc-900/80 border border-zinc-800" title="La distribución de votos de la comunidad se revela al comenzar el partido">
+                    <i class="fa-solid fa-shield-halved text-[8px] text-cyan-400"></i>
+                    <span>Fair Play</span>
                 </span>
             </div>
-            <div class="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden flex border border-zinc-800/80">
-                <div class="bg-cyan-500/80 h-full transition-all" style="width: {{.Game.AwayPickPct}}%;"></div>
-                <div class="bg-amber-500/80 h-full transition-all" style="width: {{.Game.HomePickPct}}%;"></div>
-            </div>
-        </div>
+        {{end}}
     {{end}}
 
     {{if $showScoreInputs}}

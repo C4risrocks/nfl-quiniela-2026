@@ -417,10 +417,31 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 
 	// Broadcast real-time SSE updates
 	if s.broker != nil && len(syncedGames) > 0 {
-		for _, g := range syncedGames {
-			s.broker.Broadcast(fmt.Sprintf("game-%d", g.ID), fmt.Sprintf(`{"game_id": %d, "status": "%s"}`, g.ID, g.Status))
+		type gameUpdateInfo struct {
+			ID           int64  `json:"id"`
+			Status       string `json:"status"`
+			StatusDetail string `json:"status_detail"`
+			HomeScore    int    `json:"home_score"`
+			AwayScore    int    `json:"away_score"`
 		}
-		s.broker.Broadcast("week-updated", fmt.Sprintf(`{"week_num": %d}`, weekNum))
+		gameUpdates := make([]gameUpdateInfo, len(syncedGames))
+		for i, g := range syncedGames {
+			homeSc := g.HomeScoreVal()
+			awaySc := g.AwayScoreVal()
+			gameUpdates[i] = gameUpdateInfo{
+				ID:           g.ID,
+				Status:       g.Status,
+				StatusDetail: g.StatusDetail,
+				HomeScore:    homeSc,
+				AwayScore:    awaySc,
+			}
+			s.broker.Broadcast(fmt.Sprintf("game-%d", g.ID), fmt.Sprintf(`{"game_id": %d, "status": "%s", "status_detail": "%s", "home_score": %d, "away_score": %d}`, g.ID, g.Status, g.StatusDetail, homeSc, awaySc))
+		}
+		weekPayload, _ := json.Marshal(map[string]interface{}{
+			"week_num": weekNum,
+			"games":    gameUpdates,
+		})
+		s.broker.Broadcast("week-updated", string(weekPayload))
 		s.broker.BroadcastLeaderboardUpdate()
 	}
 
@@ -440,9 +461,11 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 func (s *Syncer) FetchCurrentWeekNumber() int {
 	season, _ := s.repo.GetActiveSeason(s.seasonYear)
 	var dbActiveWeekNum int
+	var activeWeekID int64
 	if season != nil {
 		if activeW, err := s.repo.GetActiveWeek(season.ID); err == nil && activeW != nil {
 			dbActiveWeekNum = activeW.WeekNumber
+			activeWeekID = activeW.ID
 		}
 	}
 
@@ -453,6 +476,24 @@ func (s *Syncer) FetchCurrentWeekNumber() int {
 		if dbActiveWeekNum > 0 {
 			if espnWk >= dbActiveWeekNum && espnWk <= dbActiveWeekNum+1 {
 				return espnWk
+			}
+			// If espnWk > dbActiveWeekNum+1, check if the active week in DB has already finished
+			// or if its last game took place in the past. If so, trust ESPN's forward progress.
+			if espnWk > dbActiveWeekNum+1 && espnWk <= 22 && activeWeekID > 0 {
+				games, gErr := s.repo.ListGamesByWeek(activeWeekID)
+				if gErr == nil && len(games) > 0 {
+					now := time.Now()
+					lastKickoff := games[0].KickoffTime
+					for _, g := range games {
+						if g.KickoffTime.After(lastKickoff) {
+							lastKickoff = g.KickoffTime
+						}
+					}
+					// If the active week's last game was more than 12 hours ago, the DB was simply paused/lagged
+					if now.After(lastKickoff.Add(12 * time.Hour)) {
+						return espnWk
+					}
+				}
 			}
 			// When ESPN reports out of plausible sequence (e.g. 18 during week 8 transition), trust DB
 			return dbActiveWeekNum
@@ -537,7 +578,9 @@ func (s *Syncer) StartBackgroundSync(ctx context.Context, defaultInterval time.D
 				}
 
 				for wNum := range weeksToSync {
-					_, _ = s.SyncWeek(wNum)
+					if _, err := s.SyncWeek(wNum); err != nil {
+						log.Printf("[Syncer] Background sync failed for Week %d: %v", wNum, err)
+					}
 				}
 
 				// 3. Periodic refresh of NFL Injuries (every 4 hours)

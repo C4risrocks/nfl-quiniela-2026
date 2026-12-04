@@ -17,7 +17,12 @@ import (
 	"nfl-quiniela-2026/db"
 )
 
-const ESPNScoreboardURL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+// ESPNSiteAPIHost is the base host for ESPN's public site API.
+// site.api.espn.com started answering 403 (Akamai "Access Denied") to every request,
+// which froze score syncing; site.web.api.espn.com serves the same payloads.
+const ESPNSiteAPIHost = "https://site.web.api.espn.com"
+
+const ESPNScoreboardURL = ESPNSiteAPIHost + "/apis/site/v2/sports/football/nfl/scoreboard"
 
 type Client struct {
 	httpClient   *http.Client
@@ -32,8 +37,8 @@ func NewClient() *Client {
 			Timeout: 10 * time.Second,
 		},
 		baseURL:      ESPNScoreboardURL,
-		standingsURL: "https://site.api.espn.com/apis/v2/sports/football/nfl/standings",
-		scheduleURL:  "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/%s/schedule",
+		standingsURL: ESPNSiteAPIHost + "/apis/v2/sports/football/nfl/standings",
+		scheduleURL:  ESPNSiteAPIHost + "/apis/site/v2/sports/football/nfl/teams/%s/schedule",
 	}
 }
 
@@ -326,7 +331,7 @@ func (c *Client) FetchGameSummary(espnGameID string) (*db.GameDetailedSummary, e
 	}
 	summaryCacheMu.Unlock()
 
-	url := fmt.Sprintf("https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=%s", espnGameID)
+	url := fmt.Sprintf(ESPNSiteAPIHost + "/apis/site/v2/sports/football/nfl/summary?event=%s", espnGameID)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
