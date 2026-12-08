@@ -45,6 +45,7 @@
                 <option value="scheduled" {{if eq .Game.Status "scheduled"}}selected{{end}}>Programado</option>
                 <option value="in_progress" {{if eq .Game.Status "in_progress"}}selected{{end}}>En Juego</option>
                 <option value="final" {{if eq .Game.Status "final"}}selected{{end}}>Finalizado</option>
+                <option value="cancelled" {{if eq .Game.Status "cancelled"}}selected{{end}}>Cancelado</option>
             </select>
 
             <button type="submit" class="px-2.5 py-1 bg-white hover:bg-zinc-200 text-black rounded text-xs font-semibold transition-colors shadow-sm" title="Guardar cambios">

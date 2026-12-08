@@ -333,15 +333,29 @@ func (h *AdminHandler) SaveGameScore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := r.FormValue("status")
-	if status != "in_progress" && status != "final" {
-		status = "scheduled"
+	if status != db.GameStatusInProgress && status != db.GameStatusFinal && status != db.GameStatusCancelled {
+		status = db.GameStatusScheduled
 	}
 
 	statusDetail := ""
-	if status == "final" {
+	switch status {
+	case db.GameStatusFinal:
 		statusDetail = "Final"
-	} else if status == "in_progress" {
+	case db.GameStatusInProgress:
 		statusDetail = "En Juego"
+	case db.GameStatusCancelled:
+		// A cancelled game never scores: drop any score so no pick can be graded on it.
+		statusDetail = "Cancelado"
+		homeScore, awayScore = nil, nil
+	}
+
+	if status != game.Status {
+		actor := "unknown"
+		if u := auth.GetUserFromContext(r.Context()); u != nil {
+			actor = fmt.Sprintf("%s (#%d)", u.Username, u.ID)
+		}
+		log.Printf("[Admin][Audit] %s changed game #%d (espn %s, week #%d) status %s -> %s",
+			actor, gameID, game.ESPNGameID, game.WeekID, game.Status, status)
 	}
 
 	if err := h.repo.UpdateGameScoreAndStatus(gameID, homeScore, awayScore, status, statusDetail); err != nil {
@@ -484,6 +498,12 @@ func (h *AdminHandler) ToggleTiebreaker(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := h.repo.SetGameTiebreaker(gameID, newTiebreakerState); err != nil {
 		http.Error(w, "Error toggling tiebreaker", http.StatusInternalServerError)
+		return
+	}
+	// Record that the admin owns this week's tiebreaker configuration (even if it is now empty),
+	// so the ESPN sync stops auto-designating the last game and does not undo this decision.
+	if err := h.repo.SetSetting(db.TiebreakerConfiguredKey(game.WeekID), "true"); err != nil {
+		http.Error(w, "Error saving tiebreaker configuration", http.StatusInternalServerError)
 		return
 	}
 

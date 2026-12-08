@@ -5,12 +5,24 @@ import (
 	"log"
 	"math"
 	"sort"
+	"sync"
 
 	"nfl-quiniela-2026/db"
 )
 
 type Calculator struct {
 	repo *db.Repository
+	// weekLocks serializes recalculations of the same week (map[int64]*sync.Mutex). Each run reads
+	// games/picks and writes points as one critical section, so a run that read stale results can
+	// never commit after a later run that read fresher ones (e.g. ESPN sync vs. admin correction).
+	weekLocks sync.Map
+}
+
+func (c *Calculator) lockWeek(weekID int64) func() {
+	m, _ := c.weekLocks.LoadOrStore(weekID, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 func NewCalculator(repo *db.Repository) *Calculator {
@@ -88,6 +100,9 @@ func (c *Calculator) CalculatePickScores(pick *db.Pick, game *db.Game, cfg *db.S
 
 // CalculateWeekScores computes pick points and generates updated leaderboard standings for a week
 func (c *Calculator) CalculateWeekScores(weekID int64) error {
+	unlock := c.lockWeek(weekID)
+	defer unlock()
+
 	cfg, err := c.repo.GetScoringConfig()
 	if err != nil {
 		return fmt.Errorf("loading scoring config: %w", err)

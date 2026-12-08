@@ -49,6 +49,7 @@ type Syncer struct {
 	seasonYear       int
 	mu               sync.Mutex
 	closingAlerted   map[int64]bool
+	missingWarned    map[int64]bool // games already reported as missing from the ESPN payload
 	lastSyncTime     time.Time
 	lastSyncDuration time.Duration
 	lastSyncError    string
@@ -63,6 +64,7 @@ func NewSyncer(client *Client, repo *db.Repository, calculator ScoreCalculator, 
 		broker:         broker,
 		seasonYear:     seasonYear,
 		closingAlerted: make(map[int64]bool),
+		missingWarned:  make(map[int64]bool),
 	}
 }
 
@@ -333,8 +335,14 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 		_ = s.repo.DeletePlaceholderSeedGames(week.ID)
 	}
 
-	// Auto-designate the latest game (usually Monday Night Football) as Tiebreaker if not already set
-	if len(syncedGames) > 0 {
+	// Auto-designate the latest game (usually Monday Night Football) as Tiebreaker if not already set.
+	// Once an administrator has configured the week's tiebreaker (including clearing it), that
+	// decision is authoritative and automatic designation no longer runs for the week.
+	adminConfiguredTB := false
+	if v, err := s.repo.GetSetting(db.TiebreakerConfiguredKey(week.ID), ""); err == nil && v == "true" {
+		adminConfiguredTB = true
+	}
+	if len(syncedGames) > 0 && !adminConfiguredTB {
 		games, _ := s.repo.ListGamesByWeek(week.ID)
 		hasTiebreaker := false
 		for _, g := range games {
@@ -369,15 +377,28 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 	if wgErr != nil {
 		return len(syncedGames), fmt.Errorf("listing persisted games for week %d: %w", weekNum, wgErr)
 	}
-	var missingPending []string
+	var missingPending, newlyMissing []string
+	s.mu.Lock()
+	if s.missingWarned == nil {
+		s.missingWarned = make(map[int64]bool)
+	}
 	for _, g := range weekGames {
-		if !payloadIDs[g.ESPNGameID] && g.Status != "final" {
-			missingPending = append(missingPending, fmt.Sprintf("#%d(espn %s, %s)", g.ID, g.ESPNGameID, g.Status))
+		if !payloadIDs[g.ESPNGameID] && !g.IsTerminal() {
+			desc := fmt.Sprintf("#%d(espn %s, %s)", g.ID, g.ESPNGameID, g.Status)
+			missingPending = append(missingPending, desc)
+			if !s.missingWarned[g.ID] {
+				s.missingWarned[g.ID] = true
+				newlyMissing = append(newlyMissing, desc)
+			}
+		} else {
+			delete(s.missingWarned, g.ID)
 		}
 	}
-	if len(missingPending) > 0 {
-		log.Printf("[Syncer] Week %d has %d pending game(s) not present in ESPN payload: %s. The week stays open; resolve them from the admin panel if they were cancelled or moved.",
-			weekNum, len(missingPending), strings.Join(missingPending, ", "))
+	s.mu.Unlock()
+	// Warn once per game (not on every retry); the week keeps being retried silently meanwhile.
+	if len(newlyMissing) > 0 {
+		log.Printf("[Syncer] Week %d has pending game(s) not present in ESPN payload: %s. The week stays open; mark them final or cancelled from the admin panel if they were cancelled or moved.",
+			weekNum, strings.Join(newlyMissing, ", "))
 	}
 
 	// Ensure official AI bot picks for this week are up-to-date
@@ -393,15 +414,27 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 		}
 	}
 
+	// Decide the week status from the games as stored AFTER scoring. Re-reading here means an
+	// admin change made while this sync was running (score correction, reopening, cancellation)
+	// is what closes or keeps the week open, not the snapshot taken before recalculation.
+	if fresh, err := s.repo.ListGamesByWeek(week.ID); err == nil {
+		weekGames = fresh
+	} else {
+		return len(syncedGames), fmt.Errorf("re-reading games for week %d: %w", weekNum, err)
+	}
+
 	// Update week status based on the persisted games of this week
 	if len(weekGames) > 0 {
 		allFinal := failedEvents == 0 && len(missingPending) == 0 && calcErr == nil
 		hasLive := false
+		statusNow := time.Now()
 		for _, g := range weekGames {
-			if g.Status == "in_progress" {
+			// Only a recent in_progress game keeps the week live; a stale one (kickoff > 24h ago)
+			// must not re-activate an old round forever.
+			if g.IsFreshLive(statusNow) {
 				hasLive = true
 			}
-			if g.Status != "final" {
+			if !g.IsTerminal() {
 				allFinal = false
 			}
 		}
@@ -655,11 +688,11 @@ func (s *Syncer) StartBackgroundSync(ctx context.Context, defaultInterval time.D
 					games, err := s.repo.ListGamesByWeek(w.ID)
 					if err == nil {
 						for _, g := range games {
-							if g.Status == "in_progress" {
+							if g.IsFreshLive(now) {
 								hasActiveGames = true
 								break
 							}
-							if now.After(g.KickoffTime.Add(-15*time.Minute)) && now.Before(g.KickoffTime.Add(4*time.Hour)) && g.Status != "final" {
+							if now.After(g.KickoffTime.Add(-15*time.Minute)) && now.Before(g.KickoffTime.Add(4*time.Hour)) && !g.IsTerminal() {
 								hasActiveGames = true
 								break
 							}

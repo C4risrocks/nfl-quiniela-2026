@@ -187,3 +187,110 @@ func TestSyncWeek_StaleActiveWeekIsReleased(t *testing.T) {
 		t.Fatalf("unfinished week must not be completed")
 	}
 }
+
+// A stored game that ESPN dropped and the admin cancelled is terminal: the week can close.
+func TestSyncWeek_CancelledMissingGameAllowsClosure(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	season, _ := repo.GetActiveSeason(2026)
+	week, _ := repo.GetWeekByNumber(season.ID, 9)
+	dal, _ := repo.GetTeamByCode("DAL")
+	phi, _ := repo.GetTeamByCode("PHI")
+	orphan := &db.Game{WeekID: week.ID, ESPNGameID: "550099", HomeTeamID: phi.ID, AwayTeamID: dal.ID,
+		KickoffTime: time.Now().Add(-72 * time.Hour), Status: "scheduled"}
+	if err := repo.UpsertGameByESPNID(orphan); err != nil {
+		t.Fatalf("seed orphan: %v", err)
+	}
+
+	payload := `{"week":{"number":9},"events":[` + espnEventJSON("550001", "BAL", "KC", true) + `]}`
+	srv := newPayloadServer(t, &payload)
+	defer srv.Close()
+	client := NewClient()
+	client.baseURL = srv.URL
+	syncer := NewSyncer(client, repo, nil, nil, 2026)
+
+	if _, err := syncer.SyncWeek(9); err == nil {
+		t.Fatalf("expected error while the missing game is still pending")
+	}
+	if err := repo.UpdateGameScoreAndStatus(orphan.ID, nil, nil, db.GameStatusCancelled, "Cancelado"); err != nil {
+		t.Fatalf("cancel orphan: %v", err)
+	}
+	if _, err := syncer.SyncWeek(9); err != nil {
+		t.Fatalf("unexpected error after cancellation: %v", err)
+	}
+	week, _ = repo.GetWeekByNumber(season.ID, 9)
+	if week.Status != "completed" {
+		t.Fatalf("expected completed once the missing game is cancelled, got %s", week.Status)
+	}
+}
+
+// A stored in_progress game with a kickoff days ago (ESPN no longer lists it) must not keep
+// re-activating its week.
+func TestSyncWeek_StaleInProgressGameDoesNotReactivateWeek(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	season, _ := repo.GetActiveSeason(2026)
+	week, _ := repo.GetWeekByNumber(season.ID, 10)
+	dal, _ := repo.GetTeamByCode("DAL")
+	phi, _ := repo.GetTeamByCode("PHI")
+	stale := &db.Game{WeekID: week.ID, ESPNGameID: "440099", HomeTeamID: phi.ID, AwayTeamID: dal.ID,
+		KickoffTime: time.Now().Add(-5 * 24 * time.Hour), Status: "in_progress"}
+	if err := repo.UpsertGameByESPNID(stale); err != nil {
+		t.Fatalf("seed stale game: %v", err)
+	}
+
+	past := time.Now().Add(-5 * 24 * time.Hour).UTC().Format("2006-01-02T15:04Z")
+	ev := strings.Replace(espnEventJSON("440001", "BAL", "KC", true), "2026-09-13T17:00Z", past, 1)
+	payload := `{"week":{"number":10},"events":[` + ev + `]}`
+	srv := newPayloadServer(t, &payload)
+	defer srv.Close()
+	client := NewClient()
+	client.baseURL = srv.URL
+	syncer := NewSyncer(client, repo, nil, nil, 2026)
+
+	_, _ = syncer.SyncWeek(10)
+	week, _ = repo.GetWeekByNumber(season.ID, 10)
+	if week.Status == "active" {
+		t.Fatalf("a stale in_progress game must not re-activate its week")
+	}
+	if week.Status == "completed" {
+		t.Fatalf("week with an unresolved game must not complete")
+	}
+}
+
+// Once the admin clears the week's only tiebreaker, the sync must not designate it again.
+func TestSyncWeek_AdminClearedTiebreakerIsNotReassigned(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	payload := `{"week":{"number":11},"events":[` + espnEventJSON("330001", "BAL", "KC", false) + `]}`
+	srv := newPayloadServer(t, &payload)
+	defer srv.Close()
+	client := NewClient()
+	client.baseURL = srv.URL
+	syncer := NewSyncer(client, repo, nil, nil, 2026)
+
+	if _, err := syncer.SyncWeek(11); err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	season, _ := repo.GetActiveSeason(2026)
+	week, _ := repo.GetWeekByNumber(season.ID, 11)
+	games, _ := repo.ListGamesByWeek(week.ID)
+	if len(games) != 1 || !games[0].IsTiebreaker {
+		t.Fatalf("expected the only game auto-designated as tiebreaker")
+	}
+
+	// Admin removes it (what ToggleTiebreaker persists).
+	_ = repo.SetGameTiebreaker(games[0].ID, false)
+	_ = repo.SetSetting(db.TiebreakerConfiguredKey(week.ID), "true")
+
+	if _, err := syncer.SyncWeek(11); err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	g, _ := repo.GetGameByID(games[0].ID)
+	if g.IsTiebreaker {
+		t.Fatalf("sync re-designated a tiebreaker the admin removed")
+	}
+}

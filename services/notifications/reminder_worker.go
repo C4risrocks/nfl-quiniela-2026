@@ -315,7 +315,7 @@ func (w *ReminderWorker) CheckAndSendWeeklyDigests() (int, error) {
 
 		allFinal := true
 		for _, g := range games {
-			if g.Status != "final" {
+			if !g.IsTerminal() {
 				allFinal = false
 				break
 			}

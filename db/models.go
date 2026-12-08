@@ -187,7 +187,7 @@ type Game struct {
 	KickoffTime  time.Time `json:"kickoff_time"`
 	HomeScore    *int      `json:"home_score"`
 	AwayScore    *int      `json:"away_score"`
-	Status       string    `json:"status"` // "scheduled", "in_progress", "final"
+	Status       string    `json:"status"` // "scheduled", "in_progress", "final", "cancelled"
 	StatusDetail string    `json:"status_detail"`
 	Broadcast    string    `json:"broadcast,omitempty"`
 	Situation    string    `json:"situation,omitempty"`
@@ -1122,7 +1122,7 @@ func (g *Game) isWeek1GraceGame(now time.Time) bool {
 
 // IsEffectivelyLocked checks if the game cannot be picked anymore (individual game kickoff lock)
 func (g *Game) IsEffectivelyLocked(now time.Time) bool {
-	if g.IsLocked {
+	if g.IsLocked || g.Status == GameStatusCancelled {
 		return true
 	}
 	// Week 1 Special Grace Period:
@@ -2388,4 +2388,34 @@ func (m *MatchupIntel) HasH2H() bool {
 
 func (g *Game) IntelAvailable() bool {
 	return g != nil && g.Intel != nil
+}
+
+// Game status values. "cancelled" is set only by an administrator for a game that will never be
+// played (ESPN may simply drop it from the feed); it is terminal like "final" but never scores.
+const (
+	GameStatusScheduled  = "scheduled"
+	GameStatusInProgress = "in_progress"
+	GameStatusFinal      = "final"
+	GameStatusCancelled  = "cancelled"
+)
+
+// LiveGameStaleAfter bounds how long after kickoff an "in_progress" game is still trusted as live.
+// No NFL game lasts this long, so an older in_progress row is stale data (e.g. ESPN stopped
+// listing the event) and must not pin the active week or keep fast polling running.
+const LiveGameStaleAfter = 24 * time.Hour
+
+// IsTerminal reports whether the game needs no further results to close its week.
+func (g *Game) IsTerminal() bool {
+	return g.Status == GameStatusFinal || g.Status == GameStatusCancelled
+}
+
+// IsFreshLive reports whether the game is in progress and its kickoff is recent enough to be real.
+func (g *Game) IsFreshLive(now time.Time) bool {
+	return g.Status == GameStatusInProgress && g.KickoffTime.After(now.Add(-LiveGameStaleAfter))
+}
+
+// TiebreakerConfiguredKey is the system setting recording that an administrator has explicitly
+// configured (or cleared) the tiebreaker of a week, so automatic designation must not override it.
+func TiebreakerConfiguredKey(weekID int64) string {
+	return fmt.Sprintf("tiebreaker_configured_week_%d", weekID)
 }

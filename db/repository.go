@@ -816,21 +816,72 @@ func (r *Repository) GetActiveWeek(seasonID int64) (*Week, error) {
 func (r *Repository) getActiveWeekAt(seasonID int64, now time.Time) (*Week, error) {
 	var w Week
 
-	// 1. Explicitly marked active week
-	queryActive := `SELECT id, season_id, week_number, name, status, lock_type, created_at 
-	                FROM weeks WHERE season_id = ? AND status = 'active' ORDER BY week_number ASC LIMIT 1`
-	if err := r.db.QueryRow(queryActive, seasonID).Scan(&w.ID, &w.SeasonID, &w.WeekNumber, &w.Name, &w.Status, &w.LockType, &w.CreatedAt); err == nil {
-		return &w, nil
+	staleCutoff := now.Add(-LiveGameStaleAfter)
+
+	// 1. Explicitly marked active week, unless every one of its kickoffs is older than the
+	// staleness window: a week left "active" by stale data (e.g. an in-progress game ESPN no
+	// longer lists) must not pin Picks/Live/Leaderboard to an old round. Weeks without games
+	// are still honoured (manually activated rounds).
+	queryActive := `SELECT w.id, w.season_id, w.week_number, w.name, w.status, w.lock_type, w.created_at, MAX(g.kickoff_time)
+	                FROM weeks w LEFT JOIN games g ON g.week_id = w.id
+	                WHERE w.season_id = ? AND w.status = 'active'
+	                GROUP BY w.id, w.season_id, w.week_number, w.name, w.status, w.lock_type, w.created_at
+	                ORDER BY w.week_number ASC`
+	activeRows, err := r.db.Query(queryActive, seasonID)
+	if err != nil {
+		return nil, fmt.Errorf("querying active weeks: %w", err)
+	}
+	var activeFound *Week
+	for activeRows.Next() {
+		var candidate Week
+		var lastValue any
+		if err := activeRows.Scan(&candidate.ID, &candidate.SeasonID, &candidate.WeekNumber, &candidate.Name,
+			&candidate.Status, &candidate.LockType, &candidate.CreatedAt, &lastValue); err != nil {
+			activeRows.Close()
+			return nil, fmt.Errorf("reading active week: %w", err)
+		}
+		if lastValue != nil {
+			if last, perr := parseDatabaseTimestamp(lastValue); perr == nil && last.Before(staleCutoff) {
+				continue
+			}
+		}
+		activeFound = &candidate
+		break
+	}
+	activeRows.Close()
+	if activeFound != nil {
+		return activeFound, nil
 	}
 
-	// 2. Week with games in progress
-	queryInProgress := `SELECT w.id, w.season_id, w.week_number, w.name, w.status, w.lock_type, w.created_at 
-	                    FROM weeks w 
-	                    JOIN games g ON g.week_id = w.id 
-	                    WHERE w.season_id = ? AND g.status = 'in_progress' 
-	                    ORDER BY g.kickoff_time ASC LIMIT 1`
-	if err := r.db.QueryRow(queryInProgress, seasonID).Scan(&w.ID, &w.SeasonID, &w.WeekNumber, &w.Name, &w.Status, &w.LockType, &w.CreatedAt); err == nil {
-		return &w, nil
+	// 2. Week with games in progress, ignoring in_progress rows whose kickoff is older than the
+	// staleness window (no real game lasts that long).
+	queryInProgress := `SELECT w.id, w.season_id, w.week_number, w.name, w.status, w.lock_type, w.created_at, g.kickoff_time
+	                    FROM weeks w
+	                    JOIN games g ON g.week_id = w.id
+	                    WHERE w.season_id = ? AND g.status = 'in_progress'
+	                    ORDER BY g.kickoff_time ASC`
+	liveRows, err := r.db.Query(queryInProgress, seasonID)
+	if err != nil {
+		return nil, fmt.Errorf("querying in-progress games: %w", err)
+	}
+	var liveFound *Week
+	for liveRows.Next() {
+		var candidate Week
+		var kickoffValue any
+		if err := liveRows.Scan(&candidate.ID, &candidate.SeasonID, &candidate.WeekNumber, &candidate.Name,
+			&candidate.Status, &candidate.LockType, &candidate.CreatedAt, &kickoffValue); err != nil {
+			liveRows.Close()
+			return nil, fmt.Errorf("reading in-progress game week: %w", err)
+		}
+		if kickoff, perr := parseDatabaseTimestamp(kickoffValue); perr != nil || kickoff.Before(staleCutoff) {
+			continue
+		}
+		liveFound = &candidate
+		break
+	}
+	liveRows.Close()
+	if liveFound != nil {
+		return liveFound, nil
 	}
 
 	// 3. Post-MNF Hold: Check most recently finished round.
@@ -841,8 +892,8 @@ func (r *Repository) getActiveWeekAt(seasonID int64, now time.Time) (*Week, erro
 	queryLastFinished := `SELECT w.id, w.season_id, w.week_number, w.name, w.status, w.lock_type, w.created_at, MAX(g.kickoff_time)
 	                      FROM weeks w
 	                      JOIN games g ON g.week_id = w.id
-	                      WHERE w.season_id = ? AND g.status = 'final'
-	                        AND NOT EXISTS (SELECT 1 FROM games g2 WHERE g2.week_id = w.id AND g2.status != 'final')
+	                      WHERE w.season_id = ? AND g.status IN ('final', 'cancelled')
+	                        AND NOT EXISTS (SELECT 1 FROM games g2 WHERE g2.week_id = w.id AND g2.status NOT IN ('final', 'cancelled'))
 	                      GROUP BY w.id
 	                      ORDER BY MAX(g.kickoff_time) DESC LIMIT 1`
 	if err := r.db.QueryRow(queryLastFinished, seasonID).Scan(
@@ -882,7 +933,7 @@ func (r *Repository) getActiveWeekAt(seasonID int64, now time.Time) (*Week, erro
 	                    FROM weeks w
 	                    JOIN games g ON g.week_id = w.id
 	                    WHERE w.season_id = ? AND w.status != 'completed'
-	                      AND EXISTS (SELECT 1 FROM games g2 WHERE g2.week_id = w.id AND g2.status != 'final')
+	                      AND EXISTS (SELECT 1 FROM games g2 WHERE g2.week_id = w.id AND g2.status NOT IN ('final', 'cancelled'))
 	                    GROUP BY w.id
 	                    ORDER BY w.week_number ASC`
 	rows, err := r.db.Query(queryTimeWindow, seasonID)
@@ -918,7 +969,7 @@ func (r *Repository) getActiveWeekAt(seasonID int64, now time.Time) (*Week, erro
 	// Kickoffs are compared in Go (both SQL dialects). A "scheduled" game whose kickoff is more than
 	// 24h in the past is a game pending reconciliation (postponed, moved, or not yet resolved), not an
 	// upcoming one, so it must not pin the visible round to an old week.
-	staleCutoff := now.Add(-24 * time.Hour)
+	// staleCutoff (now - LiveGameStaleAfter) also bounds overdue "scheduled" kickoffs here.
 	queryScheduled := `SELECT w.id, w.season_id, w.week_number, w.name, w.status, w.lock_type, w.created_at, g.kickoff_time
 	                   FROM weeks w 
 	                   JOIN games g ON g.week_id = w.id 
@@ -1213,6 +1264,8 @@ func (r *Repository) UpsertGameByESPNID(g *Game) error {
 	}
 
 	// Update existing (preserve manual is_locked or is_tiebreaker if set, and only overwrite stats_json if new one is non-empty).
+	// An administrator cancellation is kept while ESPN keeps listing the event as scheduled or live;
+	// only an ESPN final result (the game was actually played) replaces it.
 	// If ESPN reassigns the event to another week after players already submitted picks, the game
 	// keeps its original competition week so those picks and their scoring are not dragged into a
 	// different round. Games without picks follow ESPN's week.
@@ -1224,20 +1277,20 @@ func (r *Repository) UpsertGameByESPNID(g *Game) error {
 		kickoff_time = ?,
 		home_score = ?,
 		away_score = ?,
-		status = ?,
-		status_detail = ?,
+		status = CASE WHEN games.status = 'cancelled' AND ? != 'final' THEN 'cancelled' ELSE ? END,
+		status_detail = CASE WHEN games.status = 'cancelled' AND ? != 'final' THEN status_detail ELSE ? END,
 		broadcast = ?,
 		situation = ?,
 		linescores = ?,
 		stats_json = CASE WHEN ? != '' THEN ? ELSE stats_json END
 	WHERE id = ?`
-	_, err = r.db.Exec(query, g.WeekID, g.HomeTeamID, g.AwayTeamID, g.KickoffTime.Format("2006-01-02 15:04:05"), g.HomeScore, g.AwayScore, g.Status, g.StatusDetail, g.Broadcast, g.Situation, g.Linescores, g.StatsJSON, g.StatsJSON, existingID)
+	_, err = r.db.Exec(query, g.WeekID, g.HomeTeamID, g.AwayTeamID, g.KickoffTime.Format("2006-01-02 15:04:05"), g.HomeScore, g.AwayScore, g.Status, g.Status, g.Status, g.StatusDetail, g.Broadcast, g.Situation, g.Linescores, g.StatsJSON, g.StatsJSON, existingID)
 	if err != nil {
 		return err
 	}
 	g.ID = existingID
-	// Reflect the week actually stored (it may have been preserved above).
-	if err := r.db.QueryRow(`SELECT week_id FROM games WHERE id = ?`, existingID).Scan(&g.WeekID); err != nil {
+	// Reflect the week and status actually stored (they may have been preserved above).
+	if err := r.db.QueryRow(`SELECT week_id, status, COALESCE(status_detail, '') FROM games WHERE id = ?`, existingID).Scan(&g.WeekID, &g.Status, &g.StatusDetail); err != nil {
 		return err
 	}
 	return nil
@@ -2054,7 +2107,7 @@ func (r *Repository) CountFutureSeasonGames(seasonID int64, afterWeekNumber int)
 	SELECT COUNT(*)
 	FROM games g
 	JOIN weeks w ON g.week_id = w.id
-	WHERE w.season_id = ? AND w.week_number > ? AND g.status != 'final'`
+	WHERE w.season_id = ? AND w.week_number > ? AND g.status NOT IN ('final', 'cancelled')`
 	var count int
 	err := r.db.QueryRow(query, seasonID, afterWeekNumber).Scan(&count)
 	return count, err
@@ -3137,7 +3190,7 @@ func (r *Repository) GetHeadToHeadSeasonHistory(userAID, userBID, seasonID int64
 	  AND (wlA.user_id IS NOT NULL OR wlB.user_id IS NOT NULL)
 	  AND (
 	      w.status = 'final'
-	      OR NOT EXISTS (SELECT 1 FROM games g WHERE g.week_id = w.id AND g.status != 'final')
+	      OR NOT EXISTS (SELECT 1 FROM games g WHERE g.week_id = w.id AND g.status NOT IN ('final', 'cancelled'))
 	  )
 	ORDER BY w.week_number ASC`
 

@@ -30,7 +30,7 @@ func (c *Calculator) evaluateAchievements(week *db.Week, games []*db.Game, leade
 	// Check if all games in the week are final
 	allGamesFinal := true
 	for _, g := range games {
-		if g.Status != "final" {
+		if !g.IsTerminal() {
 			allGamesFinal = false
 			break
 		}

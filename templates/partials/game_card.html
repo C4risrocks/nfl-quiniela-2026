@@ -126,6 +126,10 @@
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-800 text-[11px] font-medium">
                     FINAL <span data-status-detail="{{.Game.ID}}">{{if .Game.StatusDetail}}• {{.Game.StatusDetail}}{{end}}</span>
                 </span>
+            {{else if eq .Game.Status "cancelled"}}
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-zinc-900 text-zinc-400 border border-zinc-800 text-[11px] font-medium">
+                    CANCELADO · no puntúa
+                </span>
             {{else}}
                 <span class="text-zinc-400 font-mono text-[11px] flex items-center">
                     <i class="fa-regular fa-clock mr-1.5 text-zinc-500"></i>
