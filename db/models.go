@@ -1239,6 +1239,20 @@ func (p *Pick) ProvisionalWinnerCorrect(game *Game) *bool {
 	return &isLeading
 }
 
+// LiveTiebreakerDiff returns the distance between the pick's predicted combined score and the
+// current combined score of an in-progress game, or -1 when it cannot be evaluated yet.
+func (p *Pick) LiveTiebreakerDiff(game *Game) int {
+	if p == nil || game == nil || game.Status != "in_progress" || game.HomeScore == nil || game.AwayScore == nil ||
+		p.PredictedHomeScore == nil || p.PredictedAwayScore == nil {
+		return -1
+	}
+	diff := (*p.PredictedHomeScore + *p.PredictedAwayScore) - (*game.HomeScore + *game.AwayScore)
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff
+}
+
 func (p *Pick) IsProvisionalWinner(game *Game) bool {
 	res := p.ProvisionalWinnerCorrect(game)
 	return res != nil && *res
@@ -1324,6 +1338,16 @@ type LeaderboardEntry struct {
 	WinPercentage           float64            `json:"win_percentage"`
 	HasTiebreaker           bool               `json:"has_tiebreaker"`
 	HasLiveGames            bool               `json:"has_live_games"`
+	// Live tiebreaker (MNF) snapshot while the tiebreaker game is in progress, using the same
+	// rules as the final calculation: 1st picked the leading team, 2nd distance between the
+	// predicted combined score and the current combined score.
+	HasLiveTiebreaker           bool   `json:"has_live_tiebreaker"`
+	LiveTiebreakerHasPick       bool   `json:"live_tiebreaker_has_pick"`
+	LiveTiebreakerState         string `json:"live_tiebreaker_state,omitempty"` // "winning", "losing" or "tied"
+	LiveTiebreakerError         int    `json:"live_tiebreaker_error"`
+	// IsLiveLeader marks the human player(s) who would win the week if the live games ended now,
+	// ranking by live points, then live correct picks, then the (live or final) MNF tiebreaker.
+	IsLiveLeader bool `json:"is_live_leader"`
 	IsBot                   bool               `json:"is_bot"`
 	Achievements            []*UserAchievement `json:"achievements,omitempty"`
 }

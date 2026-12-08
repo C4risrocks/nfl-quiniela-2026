@@ -49,6 +49,9 @@
                                 <div class="min-w-0">
                                     <div class="font-bold text-white text-sm truncate flex items-center flex-wrap gap-1 group-hover:text-cyan-400 transition-colors">
                                         <span class="truncate">{{.Username}}</span>
+                                        {{if .IsLiveLeader}}
+                                            <span class="text-[9px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded-full shrink-0 animate-pulse" title="Si los partidos en vivo terminaran ahora, ganaría la semana (puntos en vivo, aciertos y desempate MNF en vivo)">👑 Ganando en vivo</span>
+                                        {{end}}
                                         {{if .IsAI}}
                                             <span class="text-[9px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-1.5 py-0.2 rounded-full shrink-0">🤖 BOT IA</span>
                                         {{end}}
@@ -112,7 +115,23 @@
                     <div class="mt-2.5 pt-2 border-t border-zinc-900 flex items-center justify-between text-xs">
                         <div>
                             {{if eq $.ViewMode "weekly"}}
-                                {{if .HasTiebreaker}}
+                                {{if .HasLiveTiebreaker}}
+                                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/30 border border-emerald-500/30 text-emerald-300" title="Desempate MNF en vivo con el marcador actual: 1º va ganando su equipo, 2º diferencia entre su total pronosticado y el total actual">
+                                        <i class="fa-solid fa-bolt text-[8px] mr-0.5"></i> Desempate en vivo:
+                                        {{if .LiveTiebreakerHasPick}}
+                                            {{if eq .LiveTiebreakerState "tied"}}
+                                                <span class="text-zinc-400 font-medium">= Empate</span> ·
+                                            {{else if eq .LiveTiebreakerState "winning"}}
+                                                <strong class="text-emerald-400 font-bold">✓ Ganando</strong> ·
+                                            {{else}}
+                                                <span class="text-amber-400 font-medium">✗ Perdiendo</span> ·
+                                            {{end}}
+                                            <strong class="font-bold">±{{.LiveTiebreakerError}} dif.</strong>
+                                        {{else}}
+                                            <span class="text-zinc-500 font-medium">sin pronóstico MNF</span>
+                                        {{end}}
+                                    </span>
+                                {{else if .HasTiebreaker}}
                                     <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300" title="Desempate MNF: 1º Ganador, 2º Menor margen de error (más cercano a 0 gana)">
                                         Desempate MNF: 
                                         {{if .TiebreakerWinnerCorrect}}
@@ -233,6 +252,9 @@
                                     <div class="min-w-0">
                                         <div class="font-medium text-white flex items-center flex-wrap gap-1.5 group-hover:text-cyan-400 transition-colors">
                                             <span>{{.Username}}</span>
+                                            {{if .IsLiveLeader}}
+                                                <span class="text-[9px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded-full shrink-0 animate-pulse" title="Si los partidos en vivo terminaran ahora, ganaría la semana (puntos en vivo, aciertos y desempate MNF en vivo)">👑 Ganando en vivo</span>
+                                            {{end}}
                                             {{if .IsAI}}
                                                 <span class="text-[9px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-1.5 py-0.2 rounded-full shrink-0">🤖 BOT IA</span>
                                             {{end}}
@@ -300,7 +322,24 @@
                             <!-- Tiebreaker Error (Only in weekly mode) -->
                             {{if eq $.ViewMode "weekly"}}
                                 <td class="py-3 px-4 text-center font-mono">
-                                    {{if .HasTiebreaker}}
+                                    {{if .HasLiveTiebreaker}}
+                                        {{if .LiveTiebreakerHasPick}}
+                                            <span class="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded bg-emerald-950/30 border border-emerald-500/30 text-[11px] text-emerald-300"
+                                                  title="Desempate MNF en vivo con el marcador actual: {{if eq .LiveTiebreakerState "tied"}}partido empatado{{else if eq .LiveTiebreakerState "winning"}}su equipo va ganando{{else}}su equipo va perdiendo{{end}} | ±{{.LiveTiebreakerError}} pts entre su total pronosticado y el total actual">
+                                                <i class="fa-solid fa-bolt text-[8px]"></i>
+                                                {{if eq .LiveTiebreakerState "tied"}}
+                                                    <span class="text-zinc-400 font-bold">=</span>
+                                                {{else if eq .LiveTiebreakerState "winning"}}
+                                                    <span class="text-emerald-400 font-bold">✓</span>
+                                                {{else}}
+                                                    <span class="text-amber-400 font-bold">✗</span>
+                                                {{end}}
+                                                <span>±{{.LiveTiebreakerError}} en vivo</span>
+                                            </span>
+                                        {{else}}
+                                            <span class="text-zinc-600 text-[11px]" title="Sin pronóstico de marcador para el partido de desempate">sin pick</span>
+                                        {{end}}
+                                    {{else if .HasTiebreaker}}
                                         <span class="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[11px]" 
                                               title="Desempate MNF: {{if .TiebreakerWinnerCorrect}}Acertó ganador (+1 prioridad){{else}}Falló ganador{{end}} | Margen de error: {{if eq .TiebreakerError 0}}Exacto (0 pts de diferencia){{else}}±{{.TiebreakerError}} pts de diferencia con el marcador real{{end}} (menor diferencia desempata)">
                                             {{if .TiebreakerWinnerCorrect}}

@@ -1360,6 +1360,15 @@
                                                 <i class="fa-solid fa-triangle-exclamation text-[9px] mr-1"></i> Perdiendo al momento
                                             </span>
                                         {{end}}
+                                        {{if $fg.IsTiebreaker}}
+                                            {{$tbDiff := $fg.UserPick.LiveTiebreakerDiff $fg}}
+                                            {{if ge $tbDiff 0}}
+                                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30"
+                                                      title="Desempate en vivo: diferencia entre tu total pronosticado y el total actual del partido (menor es mejor)">
+                                                    <i class="fa-solid fa-star text-[9px] mr-1 text-amber-400"></i> Desempate en vivo: ±{{$tbDiff}} dif.
+                                                </span>
+                                            {{end}}
+                                        {{end}}
                                     {{end}}
                                 </div>
                             </div>
