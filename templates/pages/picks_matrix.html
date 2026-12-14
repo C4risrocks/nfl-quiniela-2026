@@ -32,11 +32,11 @@
 
         <!-- Navigation Buttons & Week Dropdown -->
         <div class="flex flex-wrap items-center gap-2 sm:gap-3 justify-between md:justify-end w-full md:w-auto">
-            <div class="flex items-center space-x-2">
+            <div class="flex items-center space-x-2 max-w-full min-w-0">
                 <span class="text-xs font-mono text-zinc-400 uppercase tracking-wider">Jornada:</span>
-                <select id="matrix-week-select" 
+                <select aria-label="Jornada" id="matrix-week-select"
                         onchange="window.location.href = '/picks/matrix?week=' + this.value"
-                        class="bg-zinc-900 border border-zinc-700/80 text-white text-xs font-semibold rounded-xl px-3 py-2 focus:ring-1 focus:ring-white focus:border-white transition-all shadow-inner">
+                        class="min-w-0 max-w-full bg-zinc-900 border border-zinc-700/80 text-white text-xs font-semibold rounded-xl px-3 py-2 focus:ring-1 focus:ring-white focus:border-white transition-all shadow-inner">
                     {{if .ActiveWeek}}
                     <optgroup label="⚡ Jornada en curso">
                         <option value="{{.ActiveWeek.WeekNumber}}" {{if eq .ActiveWeek.ID $.SelectedWeek.ID}}selected{{end}}>

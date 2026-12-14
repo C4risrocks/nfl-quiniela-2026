@@ -36,7 +36,7 @@
 <div class="space-y-6">
 
     <!-- Breadcrumb & Back Navigation -->
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap gap-3 items-center justify-between">
         <a href="/teams?season={{.SelectedSeason}}" 
            class="inline-flex items-center space-x-2 text-xs font-semibold text-zinc-400 hover:text-white transition-colors">
             <i class="fa-solid fa-arrow-left text-[10px]"></i>
@@ -44,7 +44,7 @@
         </a>
 
         <!-- Season Switcher for this Team -->
-        <div class="flex items-center space-x-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+        <div class="flex flex-wrap items-center gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
             <span class="text-[10px] font-mono uppercase text-zinc-500 px-2">Temporada:</span>
             {{range .AvailableSeasons}}
                 <a href="/teams/{{$.Team.Code}}?season={{.}}"
@@ -233,6 +233,8 @@
                 {{end}}
             </div>
         </div>
+    </div>
+
     <!-- ESPN Power Ranking & FPI Playoff Projection Card -->
     {{if or .Detail.PowerRanking .Detail.PlayoffProbability}}
     <div class="p-6 rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-950/20 via-zinc-900/60 to-zinc-950 space-y-4 shadow-sm">
@@ -387,7 +389,8 @@
                             <div class="flex items-center space-x-2.5 p-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
                                 <div class="w-9 h-9 rounded-lg bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
                                     {{if .HeadshotURL}}
-                                        <img src="{{.HeadshotURL}}" alt="{{.AthleteName}}" class="w-full h-full object-cover">
+                                        <i hidden aria-hidden="true"><span class="fa-solid fa-user text-zinc-400"></span></i>
+                                        <img loading="lazy" onerror="this.previousElementSibling.hidden=false;this.remove()" src="{{.HeadshotURL}}" alt="{{.AthleteName}}" class="w-full h-full object-cover">
                                     {{else}}
                                         <i class="fa-solid fa-user text-zinc-600 text-xs"></i>
                                     {{end}}
@@ -557,7 +560,8 @@
                         <div class="flex items-center space-x-3 my-3">
                             <div class="w-12 h-12 rounded-xl bg-zinc-950 border border-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
                                 {{if .HeadshotURL}}
-                                    <img src="{{.HeadshotURL}}" alt="{{.AthleteName}}" class="w-full h-full object-cover">
+                                    <i hidden aria-hidden="true"><span class="fa-solid fa-user text-zinc-400"></span></i>
+                                    <img loading="lazy" onerror="this.previousElementSibling.hidden=false;this.remove()" src="{{.HeadshotURL}}" alt="{{.AthleteName}}" class="w-full h-full object-cover">
                                 {{else}}
                                     <i class="fa-solid fa-user text-zinc-600 text-sm"></i>
                                 {{end}}

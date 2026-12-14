@@ -29,15 +29,15 @@
             
             <div class="flex flex-col sm:flex-row items-center justify-between gap-6">
                 <!-- Team A -->
-                <div class="flex items-center space-x-4 w-full sm:w-auto">
+                <div class="flex items-center space-x-4 min-w-0 w-full sm:w-auto">
                     <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-zinc-900/90 border border-zinc-700/60 p-2.5 flex items-center justify-center shadow-lg shrink-0"
                          style="border-top: 3px solid {{.Comparison.TeamA.PrimaryColor}};">
                         <img src="{{.Comparison.TeamA.LogoURL}}" alt="{{.Comparison.TeamA.TeamCode}}" class="w-full h-full object-contain">
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <select x-model="team1"
                                 @change="window.location.href = '/teams/compare?team1=' + team1 + '&team2=' + team2 + '&season={{.SelectedSeason}}'"
-                                class="bg-zinc-900/90 text-white font-bold text-sm sm:text-base rounded-xl px-3 py-1.5 border border-zinc-700/80 focus:ring-1 focus:ring-amber-400 cursor-pointer max-w-[220px] truncate">
+                                class="bg-zinc-900/90 text-white font-bold text-sm sm:text-base rounded-xl px-3 py-1.5 border border-zinc-700/80 focus:ring-1 focus:ring-amber-400 cursor-pointer w-full max-w-[220px] truncate">
                             {{range .AllTeams}}
                                 <option value="{{.Code}}" {{if eq .Code $.Comparison.TeamA.TeamCode}}selected{{end}}>
                                     {{.City}} {{.Name}} ({{.Code}})
@@ -60,15 +60,15 @@
                 </div>
 
                 <!-- Team B -->
-                <div class="flex items-center space-x-4 w-full sm:w-auto sm:flex-row-reverse sm:space-x-reverse text-left sm:text-right">
+                <div class="flex items-center space-x-4 min-w-0 w-full sm:w-auto sm:flex-row-reverse sm:space-x-reverse text-left sm:text-right">
                     <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-zinc-900/90 border border-zinc-700/60 p-2.5 flex items-center justify-center shadow-lg shrink-0"
                          style="border-top: 3px solid {{.Comparison.TeamB.PrimaryColor}};">
                         <img src="{{.Comparison.TeamB.LogoURL}}" alt="{{.Comparison.TeamB.TeamCode}}" class="w-full h-full object-contain">
                     </div>
-                    <div>
+                    <div class="min-w-0">
                         <select x-model="team2"
                                 @change="window.location.href = '/teams/compare?team1=' + team1 + '&team2=' + team2 + '&season={{.SelectedSeason}}'"
-                                class="bg-zinc-900/90 text-white font-bold text-sm sm:text-base rounded-xl px-3 py-1.5 border border-zinc-700/80 focus:ring-1 focus:ring-amber-400 cursor-pointer max-w-[220px] truncate">
+                                class="bg-zinc-900/90 text-white font-bold text-sm sm:text-base rounded-xl px-3 py-1.5 border border-zinc-700/80 focus:ring-1 focus:ring-amber-400 cursor-pointer w-full max-w-[220px] truncate">
                             {{range .AllTeams}}
                                 <option value="{{.Code}}" {{if eq .Code $.Comparison.TeamB.TeamCode}}selected{{end}}>
                                     {{.City}} {{.Name}} ({{.Code}})

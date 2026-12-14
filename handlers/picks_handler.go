@@ -234,6 +234,18 @@ func (h *PicksHandler) ShowPicks(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func parseScore(value string) (*int, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, true
+	}
+	score, err := strconv.Atoi(value)
+	if err != nil || score < 0 || score > 99 {
+		return nil, false
+	}
+	return &score, true
+}
+
 func (h *PicksHandler) SavePick(w http.ResponseWriter, r *http.Request) {
 	user := auth.GetUserFromContext(r.Context())
 	if user == nil {
@@ -284,16 +296,11 @@ func (h *PicksHandler) SavePick(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var homeScore, awayScore *int
-	if hsStr := r.FormValue("home_score"); hsStr != "" {
-		if hs, err := strconv.Atoi(hsStr); err == nil && hs >= 0 {
-			homeScore = &hs
-		}
-	}
-	if asStr := r.FormValue("away_score"); asStr != "" {
-		if as, err := strconv.Atoi(asStr); err == nil && as >= 0 {
-			awayScore = &as
-		}
+	homeScore, homeOK := parseScore(r.FormValue("home_score"))
+	awayScore, awayOK := parseScore(r.FormValue("away_score"))
+	if !homeOK || !awayOK {
+		http.Error(w, "El marcador debe ser un entero entre 0 y 99.", http.StatusBadRequest)
+		return
 	}
 
 	if pickedTeamID == nil && homeScore != nil && awayScore != nil {
@@ -304,7 +311,9 @@ func (h *PicksHandler) SavePick(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	pick, err := h.repo.SavePick(user.ID, gameID, pickedTeamID, homeScore, awayScore)
+	pick, err := h.repo.UpdatePickFields(user.ID, gameID, pickedTeamID, homeScore, awayScore, db.PickFields{
+		Team: pickedTeamID != nil || r.PostForm.Has("picked_team_id"), Home: r.PostForm.Has("home_score"), Away: r.PostForm.Has("away_score"),
+	})
 	if err != nil {
 		http.Error(w, "Error saving pick", http.StatusInternalServerError)
 		return
@@ -372,16 +381,11 @@ func (h *PicksHandler) SaveScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var homeScore, awayScore *int
-	if hsStr := r.FormValue("home_score"); hsStr != "" {
-		if hs, err := strconv.Atoi(hsStr); err == nil && hs >= 0 {
-			homeScore = &hs
-		}
-	}
-	if asStr := r.FormValue("away_score"); asStr != "" {
-		if as, err := strconv.Atoi(asStr); err == nil && as >= 0 {
-			awayScore = &as
-		}
+	homeScore, homeOK := parseScore(r.FormValue("home_score"))
+	awayScore, awayOK := parseScore(r.FormValue("away_score"))
+	if !homeOK || !awayOK {
+		http.Error(w, "El marcador debe ser un entero entre 0 y 99.", http.StatusBadRequest)
+		return
 	}
 
 	var pickedTeamID *int64
@@ -393,7 +397,9 @@ func (h *PicksHandler) SaveScore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	pick, err := h.repo.SavePick(user.ID, gameID, pickedTeamID, homeScore, awayScore)
+	pick, err := h.repo.UpdatePickFields(user.ID, gameID, pickedTeamID, homeScore, awayScore, db.PickFields{
+		Team: pickedTeamID != nil || r.PostForm.Has("picked_team_id"), Home: r.PostForm.Has("home_score"), Away: r.PostForm.Has("away_score"),
+	})
 	if err != nil {
 		http.Error(w, "Error saving score", http.StatusInternalServerError)
 		return
@@ -447,68 +453,108 @@ func (h *PicksHandler) SaveAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scoringCfg, _ := h.repo.GetScoringConfig()
+	scoringCfg, err := h.repo.GetScoringConfig()
+	if err != nil || scoringCfg == nil {
+		http.Error(w, "No se pudo verificar el cierre de la jornada.", http.StatusInternalServerError)
+		return
+	}
+	existing, err := h.repo.GetUserPicksForWeek(user.ID, weekID)
+	if err != nil {
+		http.Error(w, "No se pudieron comprobar tus pronósticos.", http.StatusInternalServerError)
+		return
+	}
 	weekGames, err := h.repo.ListGamesByWeek(weekID)
 	if err != nil {
 		http.Error(w, "Error listing games", http.StatusInternalServerError)
 		return
 	}
 	firstKickoff := findFirstKickoff(weekGames)
-	now := time.Now()
-
-	openGamesCount := 0
-	savedCount := 0
+	type change struct {
+		matchup    string
+		game       *db.Game
+		team       *int64
+		home, away *int
+		fields     db.PickFields
+	}
+	var changes []change
+	var failures []string
+	open, saved, complete := 0, 0, 0
+	// Validate the entire submission before writing any row.
 	for _, game := range weekGames {
-		if game.IsGameOrWeekLocked(now, scoringCfg.LockMode, firstKickoff) {
+		id := strconv.FormatInt(game.ID, 10)
+		matchup := game.AwayTeam.Code + " vs. " + game.HomeTeam.Code
+		teamKey, homeKey, awayKey := "picked_team_"+id, "home_score_"+id, "away_score_"+id
+		fields := db.PickFields{Team: r.PostForm.Has(teamKey), Home: r.PostForm.Has(homeKey), Away: r.PostForm.Has(awayKey)}
+		locked := game.IsGameOrWeekLocked(time.Now(), scoringCfg.LockMode, firstKickoff)
+		if !locked {
+			open++
+		}
+		if !fields.Team && !fields.Home && !fields.Away {
 			continue
 		}
-		openGamesCount++
-
-		var pickedTeamID *int64
-		if teamStr := strings.TrimSpace(r.FormValue(fmt.Sprintf("picked_team_%d", game.ID))); teamStr != "" {
-			if tid, err := strconv.ParseInt(teamStr, 10, 64); err == nil {
-				pickedTeamID = &tid
-			}
+		teamStr := strings.TrimSpace(r.PostForm.Get(teamKey))
+		if teamStr == "" && r.PostForm.Get(homeKey) == "" && r.PostForm.Get(awayKey) == "" && existing[game.ID] == nil {
+			continue
 		}
-
-		var homeScore, awayScore *int
-		if hsStr := strings.TrimSpace(r.FormValue(fmt.Sprintf("home_score_%d", game.ID))); hsStr != "" {
-			if hs, err := strconv.Atoi(hsStr); err == nil && hs >= 0 {
-				homeScore = &hs
-			}
+		if locked {
+			failures = append(failures, matchup+": partido cerrado")
+			continue
 		}
-		if asStr := strings.TrimSpace(r.FormValue(fmt.Sprintf("away_score_%d", game.ID))); asStr != "" {
-			if as, err := strconv.Atoi(asStr); err == nil && as >= 0 {
-				awayScore = &as
-			}
+		home, homeOK := parseScore(r.PostForm.Get(homeKey))
+		away, awayOK := parseScore(r.PostForm.Get(awayKey))
+		if !homeOK || !awayOK {
+			http.Error(w, matchup+": usa marcadores enteros de 0 a 99.", http.StatusBadRequest)
+			return
 		}
-
-		// Infer winner from scores if user entered scores but didn't explicitly pick team
-		if pickedTeamID == nil && homeScore != nil && awayScore != nil {
-			if *homeScore > *awayScore {
-				pickedTeamID = &game.HomeTeamID
-			} else if *awayScore > *homeScore {
-				pickedTeamID = &game.AwayTeamID
+		var team *int64
+		if teamStr != "" {
+			tid, err := strconv.ParseInt(teamStr, 10, 64)
+			if err != nil || (tid != game.HomeTeamID && tid != game.AwayTeamID) {
+				http.Error(w, "Equipo inválido en el partido "+id+".", http.StatusBadRequest)
+				return
 			}
+			team = &tid
+		} else if home != nil && away != nil && *home != *away {
+			team = &game.HomeTeamID
+			if *away > *home {
+				team = &game.AwayTeamID
+			}
+			fields.Team = true
 		}
-
-		if pickedTeamID != nil || homeScore != nil || awayScore != nil {
-			pick, err := h.repo.SavePick(user.ID, game.ID, pickedTeamID, homeScore, awayScore)
-			if err == nil {
-				pick.InferWinnerFromScores(game)
-				if pick.IsCompleteForGame(game) {
-					savedCount++
-				}
-			}
+		changes = append(changes, change{matchup, game, team, home, away, fields})
+	}
+	status := http.StatusConflict
+	for _, c := range changes {
+		if c.game.IsGameOrWeekLocked(time.Now(), scoringCfg.LockMode, firstKickoff) {
+			failures = append(failures, c.matchup+": partido cerrado")
+			continue
+		}
+		pick, err := h.repo.UpdatePickFields(user.ID, c.game.ID, c.team, c.home, c.away, c.fields)
+		if err != nil || pick == nil {
+			failures = append(failures, c.matchup+": error al guardar. Inténtalo de nuevo")
+			status = http.StatusInternalServerError
+			continue
+		}
+		saved++
+		pick.InferWinnerFromScores(c.game)
+		if pick.IsCompleteForGame(c.game) {
+			complete++
 		}
 	}
-
-	missingCount := openGamesCount - savedCount
-	if missingCount < 0 {
-		missingCount = 0
+	if len(failures) > 0 {
+		http.Error(w, fmt.Sprintf("Partidos guardados: %d. %s.", saved, strings.Join(failures, ". ")), status)
+		return
 	}
-
-	redirectURL := fmt.Sprintf("/picks?week=%d&saved=1&missing=%d", week.WeekNumber, missingCount)
+	if saved == 0 {
+		http.Error(w, "No hay pronósticos abiertos para guardar.", http.StatusConflict)
+		return
+	}
+	redirectURL := fmt.Sprintf("/picks?week=%d&saved=1&missing=%d", week.WeekNumber, open-complete)
+	if r.Header.Get("X-Picks-Form") == "1" {
+		w.Header().Set("Location", redirectURL)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("HX-Redirect", redirectURL)
 		w.WriteHeader(http.StatusOK)
@@ -1036,4 +1082,3 @@ func (h *PicksHandler) ApplyAdvisorPicks(w http.ResponseWriter, r *http.Request)
 	}
 	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
-

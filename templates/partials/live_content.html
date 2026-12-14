@@ -47,7 +47,7 @@
         </div>
 
         <!-- Week Dropdown Selector & What-If Button -->
-        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full self-start sm:self-auto">
             {{if hasFeatureAccess .User .FeatureFlags "live_whatif"}}
             <button type="button" 
                     @click="$dispatch('toggle-whatif'); document.getElementById('whatif-banner')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });"
@@ -61,11 +61,11 @@
             </button>
             {{end}}
 
-            <div class="flex items-center space-x-2">
+            <div class="flex items-center space-x-2 min-w-0 max-w-full">
                 <span class="text-xs font-mono text-zinc-400 uppercase tracking-wider">Jornada:</span>
-                <select id="live-week-select" 
+                <select aria-label="Jornada" id="live-week-select"
                         onchange="window.location.href = '/live?week=' + this.value"
-                        class="bg-zinc-900 border border-zinc-700/80 text-white text-base sm:text-xs font-semibold rounded-xl px-3 py-2 focus:ring-1 focus:ring-white focus:border-white transition-all shadow-inner">
+                        class="min-w-0 max-w-full bg-zinc-900 border border-zinc-700/80 text-white text-base sm:text-xs font-semibold rounded-xl px-3 py-2 focus:ring-1 focus:ring-white focus:border-white transition-all shadow-inner">
                     {{if .ActiveWeek}}
                     <optgroup label="⚡ Jornada en curso">
                         <option value="{{.ActiveWeek.WeekNumber}}" {{if eq .ActiveWeek.ID $.SelectedWeek.ID}}selected{{end}}>
@@ -1957,7 +1957,7 @@
                 <i class="fa-solid fa-list text-zinc-400 mr-2"></i> Todos los Partidos de la Jornada
             </h2>
 
-            <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full self-start sm:self-auto">
                 <!-- Status Filter Buttons -->
                 <div class="flex items-center space-x-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800 text-xs font-medium">
                     <button type="button" 

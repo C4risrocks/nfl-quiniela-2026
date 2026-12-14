@@ -22,7 +22,37 @@
         },
         shareModalOpen: false,
         summaryModalOpen: false,
-        confirmOpen: false,
+        saving: false,
+        saveError: '',
+        async saveWeek() {
+            if (this.saving) return;
+            const form = document.getElementById('picks-form');
+            if (!form.reportValidity()) return;
+            this.saving = true;
+            this.saveError = '';
+            const body = new URLSearchParams(new FormData(form));
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST', body, headers: {'X-Picks-Form':'1'}, redirect: 'error'
+                });
+                const target = response.headers.get('Location');
+                if (response.status === 204 && target) {
+                    if (body.toString() !== new URLSearchParams(new FormData(form)).toString()) {
+                        this.saveError = 'Hay cambios posteriores al envío. Vuelve a guardar.';
+                        return;
+                    }
+                    window.removeEventListener('beforeunload', warnPendingPicks);
+                    window.location.replace(target);
+                    return;
+                }
+                this.saveError = response.headers.get('Content-Type')?.startsWith('text/plain')
+                    ? await response.text() : 'No se pudo confirmar el guardado. Inténtalo de nuevo.';
+            } catch {
+                this.saveError = 'No se pudo confirmar el guardado. Comprueba tu conexión y tu sesión antes de reintentar.';
+            } finally {
+                this.saving = false;
+            }
+        },
         missingCount: 0,
         missingTiebreaker: false,
         focusIndex: 0,
@@ -155,6 +185,14 @@
             }));
         },
         validateAndSubmit() {
+            if (this.saving) return;
+            const form = document.getElementById('picks-form');
+            if (!form.checkValidity()) {
+                this.activePlatform = 'all';
+                this.setViewMode('grid');
+                this.$nextTick(() => form.reportValidity());
+                return;
+            }
             const cards = document.querySelectorAll('[id^=\'game-card-\']');
             let picked = 0;
             let total = 0;
@@ -196,18 +234,18 @@
             if (this.missingCount < 0) this.missingCount = 0;
 
             if (this.missingCount > 0 || this.missingTiebreaker) {
-                this.confirmOpen = true;
+                this.$refs.confirmPicks.showModal();
                 return;
             }
 
-            document.getElementById('picks-form').submit();
+            this.saveWeek();
         },
         forceSubmit() {
-            this.confirmOpen = false;
-            document.getElementById('picks-form').submit();
+            this.$refs.confirmPicks.close();
+            this.saveWeek();
         },
         reviewAndComplete() {
-            this.confirmOpen = false;
+            this.$refs.confirmPicks.close();
             this.jumpToMissing();
         }
      }"
@@ -251,11 +289,11 @@
 
         <!-- Week Dropdown Selector & Header Submit Button -->
         <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto justify-between sm:justify-end min-w-0">
-            <div class="flex items-center space-x-2 shrink-0">
+            <div class="flex items-center space-x-2 min-w-0 max-w-full">
                 <span class="text-xs font-mono text-zinc-400 uppercase tracking-wider">Jornada:</span>
-                <select id="week-select" 
-                        onchange="window.location.href = '/picks?week=' + this.value"
-                        class="bg-zinc-900 border border-zinc-700/80 text-white text-base sm:text-xs font-semibold rounded-xl px-3 py-2 focus:ring-1 focus:ring-white focus:border-white transition-all shadow-inner">
+                <select aria-label="Jornada" id="week-select"
+                        onchange="const week = this.value; this.value = '{{.SelectedWeek.WeekNumber}}'; window.location.href = '/picks?week=' + week"
+                        class="min-w-0 max-w-full bg-zinc-900 border border-zinc-700/80 text-white text-base sm:text-xs font-semibold rounded-xl px-3 py-2 focus:ring-1 focus:ring-white focus:border-white transition-all shadow-inner">
                     {{if .ActiveWeek}}
                     <optgroup label="⚡ Jornada en curso">
                         <option value="{{.ActiveWeek.WeekNumber}}" {{if eq .ActiveWeek.ID $.SelectedWeek.ID}}selected{{end}}>
@@ -340,7 +378,7 @@
                 {{end}}
                 {{if and .Games (not .IsFullWeekLocked)}}
                     <button type="button" 
-                            @click="validateAndSubmit()"
+                            :disabled="saving" @click="validateAndSubmit()"
                             class="hidden sm:inline-flex items-center px-4 py-2 rounded-xl bg-white text-black font-extrabold text-xs hover:bg-zinc-200 transition-colors shadow-sm cursor-pointer shrink-0">
                         <i class="fa-solid fa-paper-plane mr-1.5"></i> Enviar
                     </button>
@@ -532,16 +570,19 @@
     </div>
 
     {{if .JustSaved}}
-        {{if gt .MissingCount 0}}
-            <div x-data x-init="$nextTick(() => $dispatch('show-toast', {message: '¡Pronósticos guardados! Ojo: Dejaste {{.MissingCount}} partido(s) sin pronosticar.', type: 'warning'}))"></div>
-        {{else}}
-            <div x-data x-init="$nextTick(() => $dispatch('show-toast', {message: '¡Tus pronósticos se han guardado exitosamente!', type: 'success'}))"></div>
-        {{end}}
+        <div x-init="history.replaceState(history.state, '', '/picks?week={{.SelectedWeek.WeekNumber}}')" role="status" class="rounded-xl border border-zinc-700 bg-zinc-900 p-3 text-sm text-white">
+            Pronósticos guardados.
+            {{if gt .MissingCount 0}}<span class="text-amber-300">Partidos pendientes: {{.MissingCount}}.</span>{{end}}
+        </div>
     {{end}}
 
     <!-- Games Form and Grid -->
     {{if .Games}}
-        <form id="picks-form" method="POST" action="/picks/save-all" class="space-y-4">
+        <div x-cloak x-show="saveError" role="alert" class="fixed z-50 top-20 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md rounded-xl border border-red-800 bg-zinc-950 text-red-200 shadow-xl p-4 text-sm flex gap-3 items-start max-h-[50dvh] overflow-y-auto">
+            <span x-text="saveError" class="flex-1"></span>
+            <button type="button" aria-label="Cerrar aviso" @click="saveError = ''" class="px-2">✕</button>
+        </div>
+        <form id="picks-form" @submit.prevent="validateAndSubmit()" :aria-busy="saving" method="POST" action="/picks/save-all" class="space-y-4">
             <input type="hidden" name="week_id" value="{{.SelectedWeek.ID}}">
 
             <!-- Controls Bar: Signal Filters & View Mode Switcher -->
@@ -762,7 +803,7 @@
                         {{if not .IsFullWeekLocked}}
                             <button type="button" 
                                     id="mobile-submit-picks-btn"
-                                    @click="validateAndSubmit()"
+                                    :disabled="saving" @click="validateAndSubmit()"
                                     class="px-3.5 py-1.5 bg-white text-black hover:bg-zinc-200 font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center space-x-1.5 active:scale-95 cursor-pointer">
                                 <i class="fa-solid fa-paper-plane text-[10px]"></i>
                                 <span>Enviar</span>
@@ -819,7 +860,7 @@
                     {{if not .IsFullWeekLocked}}
                         <button type="button" 
                                 id="submit-picks-btn"
-                                @click="validateAndSubmit()"
+                                :disabled="saving" @click="validateAndSubmit()"
                                 class="px-6 py-2.5 bg-white text-black hover:bg-zinc-200 font-extrabold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 hover:scale-[1.02] active:scale-[0.98] cursor-pointer">
                             <i class="fa-solid fa-paper-plane text-black"></i>
                             <span>Enviar Pronósticos</span>
@@ -846,32 +887,13 @@
     {{end}}
 
     <!-- Confirmation Modal for Incomplete Picks -->
-    <div x-show="confirmOpen"
-         x-cloak
-         data-close-modal="backdrop"
-         class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain"
-         @click.self="confirmOpen = false"
-         x-transition:enter="transition ease-out duration-200"
-         x-transition:enter-start="opacity-0"
-         x-transition:enter-end="opacity-100"
-         x-transition:leave="transition ease-in duration-150"
-         x-transition:leave-start="opacity-100"
-         x-transition:leave-end="opacity-0">
-        
-        <div class="relative w-full max-w-md bg-[#121212] border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90dvh] my-auto overflow-y-auto overscroll-contain modal-scrollable"
-             @click.stop
-             @click.away="confirmOpen = false"
-             @keydown.escape.window="confirmOpen = false"
-             x-transition:enter="transition ease-out duration-200"
-             x-transition:enter-start="opacity-0 scale-95"
-             x-transition:enter-end="opacity-100 scale-100"
-             x-transition:leave="transition ease-in duration-150"
-             x-transition:leave-start="opacity-100 scale-100"
-             x-transition:leave-end="opacity-0 scale-95">
-
+    <dialog x-ref="confirmPicks" aria-label="Pronósticos incompletos"
+            @click.self="$refs.confirmPicks.close()"
+            class="m-auto w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-transparent text-white backdrop:bg-black/80 backdrop:backdrop-blur-sm">
+        <div class="relative bg-[#121212] border border-zinc-800 rounded-2xl p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain">
             <!-- Top Close X Button -->
             <button type="button" 
-                    @click="confirmOpen = false"
+                    @click="$refs.confirmPicks.close()"
                     data-close-modal="true"
                     title="Cerrar ventana (Esc)"
                     class="absolute top-4 right-4 p-2 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer min-w-[44px] min-h-[44px] flex items-center justify-center">
@@ -915,7 +937,7 @@
                     Enviar como están
                 </button>
                 <button type="button"
-                        @click="reviewAndComplete()"
+                        autofocus @click="reviewAndComplete()"
                         data-close-modal="true"
                         class="px-5 py-2.5 rounded-xl bg-white text-black hover:bg-zinc-200 font-extrabold text-xs shadow-md transition-all flex items-center justify-center space-x-1.5 cursor-pointer min-h-[44px]">
                     <i class="fa-solid fa-arrow-left"></i>
@@ -923,7 +945,7 @@
                 </button>
             </div>
         </div>
-    </div>
+    </dialog>
 
     <!-- Share Weekly Picks Modal -->
     {{template "share_picks_modal.html" .}}
@@ -934,6 +956,16 @@
 </div>
 
 <script>
+const picksForm = document.getElementById('picks-form');
+const initialPicks = picksForm && new URLSearchParams(new FormData(picksForm)).toString();
+
+function warnPendingPicks(event) {
+    if (initialPicks === new URLSearchParams(new FormData(picksForm)).toString()) return;
+    event.preventDefault();
+    event.returnValue = true;
+}
+if (picksForm) window.addEventListener('beforeunload', warnPendingPicks);
+
 function updatePicksCounter() {
     const cards = document.querySelectorAll('[id^="game-card-"]');
     let total = 0;

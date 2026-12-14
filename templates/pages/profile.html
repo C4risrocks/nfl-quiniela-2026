@@ -1096,11 +1096,11 @@
                                     <span class="text-[9px] font-mono text-zinc-300 mt-1">Lombardi</span>
                                 </button>
                                 <button type="button"
-                                        @click="avatarUrl = 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=120&auto=format&fit=crop&q=80'"
-                                        :class="avatarUrl.includes('1508098682722') ? 'ring-2 ring-emerald-400 bg-emerald-500/10 border-emerald-500/50' : 'hover:bg-zinc-800 border-zinc-800'"
+                                        @click="avatarUrl = '/static/icons/icon.svg'"
+                                        :class="avatarUrl === '/static/icons/icon.svg' ? 'ring-2 ring-emerald-400 bg-emerald-500/10 border-emerald-500/50' : 'hover:bg-zinc-800 border-zinc-800'"
                                         class="p-2 rounded-xl border bg-zinc-900/60 flex flex-col items-center justify-center transition-all cursor-pointer">
-                                    <img src="https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=120&auto=format&fit=crop&q=80" alt="Estadio" class="w-8 h-8 rounded-lg object-cover">
-                                    <span class="text-[9px] font-mono text-zinc-300 mt-1">Estadio</span>
+                                    <img src="/static/icons/icon.svg" alt="Quiniela" class="w-8 h-8 rounded-lg object-cover">
+                                    <span class="text-[9px] font-mono text-zinc-300 mt-1">Quiniela</span>
                                 </button>
                                 <button type="button"
                                         @click="avatarUrl = 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=120&auto=format&fit=crop&q=80'"

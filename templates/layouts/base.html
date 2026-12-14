@@ -253,7 +253,7 @@
                     </a>
                     
                     <!-- Desktop Nav Links -->
-                    <div class="hidden md:flex items-center space-x-1 pl-4 border-l border-zinc-800/80">
+                    <div class="hidden xl:flex items-center space-x-1 pl-4 border-l border-zinc-800/80">
                         <a href="/picks" class="px-3 py-1.5 rounded-lg text-xs font-medium {{if eq .ActiveNav "picks"}}bg-zinc-800/90 text-white font-semibold border border-zinc-700/60 shadow-sm{{else}}text-zinc-400 hover:text-white hover:bg-zinc-900{{end}} transition-all">
                             <i class="fa-solid fa-list-check mr-1.5 text-zinc-400"></i> Pronósticos
                         </a>
@@ -284,7 +284,7 @@
                 </div>
 
                 <!-- User Controls -->
-                <div class="hidden md:flex items-center space-x-3">
+                <div class="hidden xl:flex items-center space-x-3">
                     {{if .User}}
                     <!-- In-App Notification Center Bell Dropdown -->
                     <div class="relative" x-data="{ notifsOpen: false }">
@@ -335,7 +335,7 @@
                                     <img src="{{.User.FavoriteTeam.LogoURL}}" alt="{{.User.FavoriteTeam.Code}}" class="absolute -bottom-1 -right-1 w-3 h-3 rounded-full bg-zinc-900 border border-zinc-700 p-0.5 object-contain" title="{{.User.FavoriteTeam.City}} {{.User.FavoriteTeam.Name}}">
                                 {{end}}
                             </div>
-                            <span class="font-medium text-zinc-200">{{.User.Username}}</span>
+                            <span class="font-medium text-zinc-200 max-w-32 truncate">{{.User.Username}}</span>
                             {{if .User.FavoriteTeam}}
                                 <span class="px-1 py-0.2 rounded bg-zinc-800 text-[8.5px] font-mono text-zinc-400 border border-zinc-700/60 leading-none shrink-0">{{.User.FavoriteTeam.Code}}</span>
                             {{end}}
@@ -365,7 +365,7 @@
                 </div>
 
                 <!-- Mobile Menu Button & Bell -->
-                <div class="md:hidden flex items-center space-x-1">
+                <div class="xl:hidden flex items-center space-x-1">
                     {{if .User}}
                     <div class="relative" x-data="{ mobileNotifsOpen: false }">
                         <button type="button" 
@@ -392,7 +392,8 @@
                         </div>
                     </div>
                     {{end}}
-                    <button @click="mobileMenuOpen = !mobileMenuOpen" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer">
+                    <button type="button" aria-controls="menu-principal" :aria-expanded="mobileMenuOpen"
+                            :aria-label="mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'" @click="mobileMenuOpen = !mobileMenuOpen" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer">
                         <i class="fa-solid" :class="mobileMenuOpen ? 'fa-xmark' : 'fa-bars'"></i>
                     </button>
                 </div>
@@ -400,7 +401,7 @@
         </div>
 
         <!-- Mobile Navigation Menu -->
-        <div x-show="mobileMenuOpen" x-cloak class="md:hidden border-t border-zinc-800 bg-black/95 px-4 pt-3 pb-4 space-y-2">
+        <div id="menu-principal" x-show="mobileMenuOpen" x-cloak class="xl:hidden max-h-[75dvh] overflow-y-auto border-t border-zinc-800 bg-black/95 px-4 pt-3 pb-4 space-y-2">
             <a href="/picks" class="block px-3 py-2 rounded-lg text-sm font-medium {{if eq .ActiveNav "picks"}}bg-zinc-800 text-white{{else}}text-zinc-400{{end}}">
                 <i class="fa-solid fa-list-check mr-2 text-zinc-400"></i> Mis Pronósticos
             </a>
@@ -667,8 +668,8 @@
     </div>
 
     <!-- Vercel Toast Notification via Alpine/HTMX -->
-    <div x-data="{ show: false, message: '', type: 'success' }"
-         x-on:show-toast.window="message = $event.detail.message; type = $event.detail.type || 'success'; show = true; setTimeout(() => show = false, 3000)"
+    <div x-data="{ show: false, message: '', type: 'success', timer: null }"
+         x-on:show-toast.window="message = $event.detail.message; type = $event.detail.type || 'success'; show = true; clearTimeout(timer); if (type === 'success' || type === 'info') timer = setTimeout(() => show = false, 4500)"
          x-show="show"
          x-transition:enter="transition ease-out duration-200"
          x-transition:enter-start="opacity-0 translate-y-3 scale-95"
@@ -683,7 +684,8 @@
             'fa-circle-exclamation text-red-400': type === 'error',
             'fa-circle-info text-cyan-400': type === 'info'
         }"></i>
-        <span x-text="message" class="truncate"></span>
+        <span role="status" aria-live="polite" x-text="message" class="min-w-0 break-words whitespace-normal"></span>
+        <button type="button" @click="show = false" aria-label="Cerrar aviso" class="p-2">✕</button>
     </div>
 
     <!-- Minimalist Vercel-Style Footer -->
@@ -693,7 +695,7 @@
                 <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                 <span>NFL Quiniela 2026 • Live Sync vía ESPN API</span>
             </div>
-            <div class="flex items-center space-x-4 text-zinc-400">
+            <div class="flex flex-wrap justify-center items-center gap-2 sm:gap-4 text-zinc-400">
                 <a href="/picks" class="hover:text-white transition-colors">Pronósticos</a>
                 <span>/</span>
                 <a href="/live" class="hover:text-white transition-colors">En Vivo</a>

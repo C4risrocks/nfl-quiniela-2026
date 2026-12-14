@@ -1,5 +1,5 @@
 // Service Worker for NFL Quiniela 2026 PWA
-const CACHE_NAME = 'quiniela-pwa-v1';
+const CACHE_NAME = 'quiniela-pwa-v2';
 const STATIC_ASSETS = [
   '/static/manifest.json',
   '/static/icons/icon.svg'
@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys.filter((key) => key.startsWith('quiniela-pwa-') && key !== CACHE_NAME).map((key) => caches.delete(key))
       );
     })
   );
@@ -33,8 +33,18 @@ self.addEventListener('fetch', (event) => {
   if (event.request.url.includes('/events/live')) return;
 
   event.respondWith(
-    fetch(event.request).catch(() => {
-      return caches.match(event.request);
+    fetch(event.request).catch(async () => {
+      if (event.request.mode === 'navigate') {
+        return new Response(`<!doctype html><html lang="es"><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Sin conexión · NFL Quiniela</title>
+          <style>body{background:#09090b;color:white;font:1rem system-ui;max-width:28rem;margin:15vh auto;padding:2rem}a{color:#67e8f9}</style>
+          <main><h1>Sin conexión</h1><p>Comprueba tu conexión antes de enviar pronósticos.</p>
+          <a href="">Volver a intentar</a></main></html>`, {
+          status: 503, headers: {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}
+        });
+      }
+      return (await caches.match(event.request)) || Response.error();
     })
   );
 });

@@ -1242,16 +1242,23 @@ func (r *Repository) GetUserPickForGame(userID, gameID int64) (*Pick, error) {
 }
 
 func (r *Repository) SavePick(userID, gameID int64, pickedTeamID *int64, predHome, predAway *int) (*Pick, error) {
+	return r.UpdatePickFields(userID, gameID, pickedTeamID, predHome, predAway, PickFields{pickedTeamID != nil, predHome != nil, predAway != nil})
+}
+
+// PickFields distinguishes submitted blanks (clear) from omitted fields (keep).
+type PickFields struct{ Team, Home, Away bool }
+
+func (r *Repository) UpdatePickFields(userID, gameID int64, pickedTeamID *int64, predHome, predAway *int, fields PickFields) (*Pick, error) {
 	query := `
 	INSERT INTO picks (user_id, game_id, picked_team_id, predicted_home_score, predicted_away_score, updated_at)
 	VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 	ON CONFLICT(user_id, game_id) DO UPDATE SET
-		picked_team_id = COALESCE(excluded.picked_team_id, picks.picked_team_id),
-		predicted_home_score = COALESCE(excluded.predicted_home_score, picks.predicted_home_score),
-		predicted_away_score = COALESCE(excluded.predicted_away_score, picks.predicted_away_score),
+		picked_team_id = CASE WHEN ? THEN excluded.picked_team_id ELSE picks.picked_team_id END,
+		predicted_home_score = CASE WHEN ? THEN excluded.predicted_home_score ELSE picks.predicted_home_score END,
+		predicted_away_score = CASE WHEN ? THEN excluded.predicted_away_score ELSE picks.predicted_away_score END,
 		updated_at = CURRENT_TIMESTAMP;`
 
-	_, err := r.db.Exec(query, userID, gameID, pickedTeamID, predHome, predAway)
+	_, err := r.db.Exec(query, userID, gameID, pickedTeamID, predHome, predAway, fields.Team, fields.Home, fields.Away)
 	if err != nil {
 		return nil, err
 	}

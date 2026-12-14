@@ -601,7 +601,7 @@
                     </button>
                     {{end}}
                     <input type="number" 
-                            name="away_score_{{.Game.ID}}" 
+                            aria-label="Marcador visitante" name="away_score_{{.Game.ID}}"
                             min="0" 
                             max="99"
                             inputmode="numeric"
@@ -635,7 +635,7 @@
                     </button>
                     {{end}}
                     <input type="number" 
-                            name="home_score_{{.Game.ID}}" 
+                            aria-label="Marcador local" name="home_score_{{.Game.ID}}"
                             min="0" 
                             max="99"
                             inputmode="numeric"
@@ -661,8 +661,8 @@
     </div>
     {{else}}
     <!-- Hidden Inputs for Pure Tiebreaker Regular Games (Score not required) -->
-    <input type="hidden" name="away_score_{{.Game.ID}}" value="{{if $pick}}{{$pick.AwayScoreStr}}{{end}}">
-    <input type="hidden" name="home_score_{{.Game.ID}}" value="{{if $pick}}{{$pick.HomeScoreStr}}{{end}}">
+    <input type="hidden" {{if $locked}}disabled{{end}} name="away_score_{{.Game.ID}}" value="{{if $pick}}{{$pick.AwayScoreStr}}{{end}}">
+    <input type="hidden" {{if $locked}}disabled{{end}} name="home_score_{{.Game.ID}}" value="{{if $pick}}{{$pick.HomeScoreStr}}{{end}}">
     {{end}}
 
     <!-- Game Live In-Progress Status Banner -->
