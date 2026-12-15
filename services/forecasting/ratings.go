@@ -57,6 +57,9 @@ const HomeFieldAdvantage = 48.0
 
 // GetTeamRating retrieves the Elo rating for a team code, defaulting to league average (1500.0).
 func GetTeamRating(teamCode string) float64 {
+	if teamCode == "WSH" {
+		teamCode = "WAS"
+	}
 	if r, ok := TeamRatings[teamCode]; ok {
 		return r
 	}

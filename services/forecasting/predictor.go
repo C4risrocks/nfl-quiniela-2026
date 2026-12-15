@@ -3,6 +3,7 @@ package forecasting
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,19 +19,48 @@ type OddsInput struct {
 	FavoriteTeamCode string  // e.g. "KC"
 }
 
-// Predictor orchestrates the hybrid consensus forecasting engine.
-type Predictor struct{}
-
-func NewPredictor() *Predictor {
-	return &Predictor{}
+// ESPN sometimes supplies the magnitude and the favorite separately.
+func marketLine(o *OddsInput, home, away string) *float64 {
+	if o == nil {
+		return nil
+	}
+	fields := strings.Fields(strings.ToUpper(o.Details))
+	fav := strings.ToUpper(o.FavoriteTeamCode)
+	line := o.Spread
+	if len(fields) > 0 && fav == "" {
+		fav = fields[0]
+	}
+	if len(fields) > 1 && line == 0 {
+		line, _ = strconv.ParseFloat(fields[1], 64)
+	}
+	if fav == "WAS" {
+		fav = "WSH"
+	}
+	if math.IsNaN(line) || math.IsInf(line, 0) || math.Abs(line) > 50 {
+		return nil
+	}
+	if fav == "EVEN" || fav == "PK" {
+		line = 0
+	} else if line == 0 {
+		return nil
+	} else if fav == home {
+		line = -math.Abs(line)
+	} else if fav == away {
+		line = math.Abs(line)
+	} else if fav != "" {
+		return nil
+	}
+	return &line
 }
 
 // PredictGame computes the full AI forecast, score projections, and audit trace for a matchup.
 func (p *Predictor) PredictGame(game *db.Game, homeTeam, awayTeam *db.Team, odds *OddsInput) *db.GameForecast {
-	homeRating := GetTeamRating(homeTeam.Code)
-	awayRating := GetTeamRating(awayTeam.Code)
+	homeRating := p.team(homeTeam.Code).rating
+	awayRating := p.team(awayTeam.Code).rating
 
-	homeProb, awayProb := EloWinProbability(homeRating, awayRating)
+	line := marketLine(odds, homeTeam.Code, awayTeam.Code)
+	homeProb := math.Round(1000*p.probability(game, homeTeam.Code, awayTeam.Code, line)) / 1000
+	awayProb := 1 - homeProb
 	eloSpread := EloSpread(homeRating, awayRating)
 
 	overUnder := DefaultNFLTotalPoints
@@ -38,11 +68,10 @@ func (p *Predictor) PredictGame(game *db.Game, homeTeam, awayTeam *db.Team, odds
 		overUnder = odds.OverUnder
 	}
 
-	// Calculate projected scores from spread and over/under
-	effectiveSpread := eloSpread
-	if odds != nil && odds.Spread != 0 {
-		// Hybrid blend: 60% Vegas line + 40% Pure Elo
-		effectiveSpread = (odds.Spread * 0.60) + (eloSpread * 0.40)
+	// Invert the probability curve so the score and pick always agree.
+	effectiveSpread := 16 * math.Log10(awayProb/homeProb)
+	if effectiveSpread == 0 {
+		effectiveSpread = -.001
 	}
 	projHome, projAway := ProjectedScores(effectiveSpread, overUnder)
 
@@ -73,39 +102,36 @@ func (p *Predictor) PredictGame(game *db.Game, homeTeam, awayTeam *db.Team, odds
 	}
 
 	// Fallback vs Hybrid Consensus evaluation with Audit Traceability
-	if odds == nil || (odds.Details == "" && odds.Spread == 0 && odds.OverUnder == 0) {
+	if line == nil {
 		// CASE A: ESPN / Vegas Odds NOT available (Graceful Degradation)
 		forecast.ESPNAvailable = false
 		forecast.ConsensusLevel = "elo_pure"
-		forecast.SourcesSummary = fmt.Sprintf("Modelo Go Elo Puro (FiveThirtyEight: %s %.0f vs %s %.0f)", homeTeam.Code, homeRating, awayTeam.Code, awayRating)
-		forecast.AuditNotes = "⚠️ Nota: Cuotas de ESPN no disponibles al momento de esta corrida. Se utilizó Modelo Estadístico Go Elo Puro."
+		forecast.SourcesSummary = fmt.Sprintf("%s · Elo dinámico, forma y puntos · %s %.0f vs %s %.0f", ModelVersion, homeTeam.Code, homeRating, awayTeam.Code, awayRating)
+		forecast.AuditNotes = "Cuotas de ESPN no disponibles para elegir ganador. Se usó el modelo de temporada."
 	} else {
 		// CASE B: Hybrid Consensus Available
 		forecast.ESPNAvailable = true
 		provider := odds.Provider
 		if provider == "" {
-			provider = "DraftKings"
+			provider = "ESPN"
 		}
 
-		forecast.VegasSpread = &odds.Spread
-		if odds.FavoriteTeamCode != "" {
-			if strings.EqualFold(odds.FavoriteTeamCode, homeTeam.Code) {
-				forecast.VegasFavoriteID = &homeTeam.ID
-			} else if strings.EqualFold(odds.FavoriteTeamCode, awayTeam.Code) {
-				forecast.VegasFavoriteID = &awayTeam.ID
-			}
+		forecast.VegasSpread = line
+		vegasFavCode := ""
+		if *line < 0 {
+			forecast.VegasFavoriteID = &homeTeam.ID
+			vegasFavCode = homeTeam.Code
+		} else if *line > 0 {
+			forecast.VegasFavoriteID = &awayTeam.ID
+			vegasFavCode = awayTeam.Code
 		}
-
-		forecast.SourcesSummary = fmt.Sprintf("Modelo Go Elo + %s (Línea: %s, O/U: %.1f)", provider, odds.Details, odds.OverUnder)
-
-		// Check consensus alignment
-		vegasFavCode := odds.FavoriteTeamCode
+		forecast.SourcesSummary = fmt.Sprintf("%s · Elo dinámico + %s · línea local %+.1f", ModelVersion, provider, *line)
 		if vegasFavCode != "" && !strings.EqualFold(vegasFavCode, predWinnerCode) {
 			forecast.ConsensusLevel = "upset_alert"
 			forecast.AuditNotes = fmt.Sprintf("⚡ Alerta Sorpresa: Modelo matemático proyecta victoria de %s (%d%%), pero %s favorece a %s (%s).",
 				predWinnerCode, forecast.WinProbabilityPct(), provider, vegasFavCode, odds.Details)
 		} else {
-			if math.Abs(effectiveSpread) >= 4.0 {
+			if vegasFavCode != "" && math.Abs(*line) >= 4 {
 				forecast.ConsensusLevel = "high"
 				forecast.AuditNotes = fmt.Sprintf("Consenso Fuerte: Modelo estadístico y línea de %s coinciden con ventaja clara para %s.", provider, predWinnerCode)
 			} else {
@@ -115,5 +141,6 @@ func (p *Predictor) PredictGame(game *db.Game, homeTeam, awayTeam *db.Team, odds
 		}
 	}
 
+	forecast.SourcesSummary += fmt.Sprintf(" · calibración %.2f", p.slope())
 	return forecast
 }

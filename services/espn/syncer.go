@@ -128,6 +128,7 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 		existingMap[g.ESPNGameID] = g
 	}
 
+	lines := make(map[int64]*forecasting.OddsInput)
 	var syncedGames []*db.Game
 	hasNewlyFinishedGames := false
 	for _, ev := range sb.Events {
@@ -142,19 +143,19 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 			continue
 		}
 
-		// Calculate and store AI forecast & odds consensus
+		// Defer prediction until schedules and tiebreakers are settled.
 		if game.HomeTeam != nil && game.AwayTeam != nil && game.ID > 0 {
 			var oddsInput *forecasting.OddsInput
 			if len(event.Competitions) > 0 && len(event.Competitions[0].Odds) > 0 {
 				o := event.Competitions[0].Odds[0]
 				prov := o.Provider.Name
 				if prov == "" {
-					prov = "DraftKings"
+					prov = "ESPN"
 				}
 				favCode := ""
 				parts := strings.Fields(o.Details)
 				if len(parts) >= 1 && parts[0] != "EVEN" {
-					favCode = parts[0]
+					favCode = NormalizeTeamCode(parts[0])
 				}
 				oddsInput = &forecasting.OddsInput{
 					Details:          o.Details,
@@ -164,13 +165,8 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 					FavoriteTeamCode: favCode,
 				}
 			}
-			predictor := forecasting.NewPredictor()
-			forecast := predictor.PredictGame(game, game.HomeTeam, game.AwayTeam, oddsInput)
-			if err := s.repo.SaveGameForecast(forecast); err != nil {
-				log.Printf("[Syncer] Warning saving forecast for game %d: %v", game.ID, err)
-			}
+			lines[game.ID] = oddsInput
 		}
-
 		// Detect state changes for real-time live alerts
 		if oldG, exists := existingMap[game.ESPNGameID]; exists && oldG != nil && game.ID > 0 {
 			awayCode, homeCode := "", ""
@@ -406,7 +402,9 @@ func (s *Syncer) SyncWeek(weekNum int) (count int, err error) {
 
 	// Ensure official AI bot picks for this week are up-to-date
 	botWorker := forecasting.NewBotWorker(s.repo)
-	_ = botWorker.EnsureBotPicksForWeek(week.ID)
+	if err := botWorker.SyncWeek(week.ID, lines); err != nil {
+		log.Printf("[Syncer] Bot week %d: %v", weekNum, err)
+	}
 
 	// Trigger score recalculation
 	if s.calculator != nil {
@@ -842,4 +840,3 @@ func (s *Syncer) broadcastAlert(alert LiveAlert) {
 	s.broker.Broadcast("live-alert", string(payload))
 	log.Printf("[Syncer] Dispatched live-alert: [%s] %s", alert.Type, alert.Title)
 }
-

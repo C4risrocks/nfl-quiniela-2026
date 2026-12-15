@@ -1771,7 +1771,7 @@ func (f *GameForecast) ConsensusLabel() string {
 		return "Consenso Moderado"
 	default:
 		if !f.ESPNAvailable {
-			return "Modelo Elo Puro"
+			return "Modelo sin mercado"
 		}
 		return "Consenso IA"
 	}

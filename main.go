@@ -65,10 +65,10 @@ func main() {
 	// Seed official verified ESPN editorial power rankings for Weeks 1 to 8 (guarantees authentic journalists in all deployments)
 	_ = db.SeedOfficialPowerRankings(repo, cfg.CurrentSeasonYear, espn.Verified2026EditorialPowerRankings)
 
-	// Ensure official AI bot picks for past weeks
+	// Fill missing predictions only for open games
 	if season, err := repo.GetActiveSeason(cfg.CurrentSeasonYear); err == nil && season != nil {
 		botWorker := forecasting.NewBotWorker(repo)
-		botWorker.SeedHistoricalWeeks(season.ID)
+		botWorker.SeedOpenWeeks(season.ID)
 	}
 
 	// 4. Core Services & Real-time Event Broker

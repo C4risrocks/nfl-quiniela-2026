@@ -266,3 +266,15 @@ CREATE TABLE IF NOT EXISTS user_playoff_brackets (
 CREATE INDEX IF NOT EXISTS idx_user_brackets_user_season ON user_playoff_brackets(user_id, season_year);
 
 
+
+-- Last pregame prediction per model version, retained across upgrades.
+CREATE TABLE IF NOT EXISTS forecast_versions (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    model_version TEXT NOT NULL,
+    home_probability REAL NOT NULL,
+    winner_id INTEGER NOT NULL REFERENCES teams(id),
+    market_favorite_id INTEGER REFERENCES teams(id),
+    market_spread REAL,
+    calculated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (game_id, model_version)
+);

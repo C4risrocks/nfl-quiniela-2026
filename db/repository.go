@@ -209,7 +209,7 @@ func (r *Repository) CreateUserWithVerification(username, email, passwordHash, r
 	query := `
 	INSERT INTO users (username, email, password_hash, role, email_verified, verification_token, verification_sent_at, notify_email, created_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP);`
-	
+
 	emailVerified := false
 	if token != "" {
 		verifToken = &token
@@ -2215,7 +2215,6 @@ func (r *Repository) GetWeeklyRecapData(weekID int64, userID int64) (*WeeklyReca
 	}, nil
 }
 
-
 func (r *Repository) SetUserEmailVerified(userID int64, verified bool) error {
 	v := 0
 	if verified {
@@ -3025,14 +3024,33 @@ func (r *Repository) GetHeadToHeadSeasonHistory(userAID, userBID, seasonID int64
 // AI Game Forecasts & Odds Consensus
 // ----------------------------------------------------
 
-func (r *Repository) SaveGameForecast(f *GameForecast) error {
+// SaveBotForecast writes the projection, benchmark and bot entry together.
+// Check the live game row in the write itself to close the race with ESPN.
+func (r *Repository) SaveBotForecast(f *GameForecast, version string, weekLock bool) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	deadline := "julianday(g.kickoff_time)>julianday('now')"
+	if weekLock {
+		deadline += " AND NOT EXISTS (SELECT 1 FROM games w WHERE w.week_id=g.week_id AND julianday(w.kickoff_time)<=julianday('now'))"
+	}
+	if r.db.DriverName == "pgx" {
+		deadline = "g.kickoff_time>clock_timestamp()"
+		if weekLock {
+			deadline += " AND NOT EXISTS (SELECT 1 FROM games w WHERE w.week_id=g.week_id AND w.kickoff_time<=clock_timestamp())"
+		}
+	}
+
 	query := `
 	INSERT INTO game_forecasts (
 		game_id, elo_home_prob, elo_away_prob, elo_spread,
 		proj_home_score, proj_away_score, predicted_winner_id,
 		vegas_favorite_id, vegas_spread, consensus_level,
 		espn_available, sources_summary, audit_notes, calculated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+	) SELECT g.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP
+ FROM games g WHERE g.id=? AND g.status='scheduled' AND NOT g.is_locked AND ` + deadline + `
 	ON CONFLICT(game_id) DO UPDATE SET
 		elo_home_prob = excluded.elo_home_prob,
 		elo_away_prob = excluded.elo_away_prob,
@@ -3048,13 +3066,39 @@ func (r *Repository) SaveGameForecast(f *GameForecast) error {
 		audit_notes = excluded.audit_notes,
 		calculated_at = CURRENT_TIMESTAMP;`
 
-	_, err := r.db.Exec(query,
-		f.GameID, f.EloHomeProb, f.EloAwayProb, f.EloSpread,
+	res, err := tx.Exec(query,
+		f.EloHomeProb, f.EloAwayProb, f.EloSpread,
 		f.ProjHomeScore, f.ProjAwayScore, f.PredictedWinnerID,
 		f.VegasFavoriteID, f.VegasSpread, f.ConsensusLevel,
-		f.ESPNAvailable, f.SourcesSummary, f.AuditNotes,
+		f.ESPNAvailable, f.SourcesSummary, f.AuditNotes, f.GameID,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO forecast_versions(game_id,model_version,home_probability,winner_id,market_favorite_id,market_spread)
+ VALUES(?,?,?,?,?,?) ON CONFLICT(game_id,model_version) DO UPDATE SET
+ home_probability=excluded.home_probability,winner_id=excluded.winner_id,
+ market_favorite_id=excluded.market_favorite_id,market_spread=excluded.market_spread,calculated_at=CURRENT_TIMESTAMP`,
+		f.GameID, version, f.EloHomeProb, f.PredictedWinnerID, f.VegasFavoriteID, f.VegasSpread)
+	if err != nil {
+		return err
+	}
+	res, err = tx.Exec(`INSERT INTO picks(user_id,game_id,picked_team_id,predicted_home_score,predicted_away_score,updated_at)
+ SELECT u.id,g.id,?,CASE WHEN g.is_tiebreaker THEN ? END,CASE WHEN g.is_tiebreaker THEN ? END,CURRENT_TIMESTAMP
+ FROM games g CROSS JOIN users u WHERE u.username='ia_quiniela' AND g.id=? AND `+deadline+`
+ ON CONFLICT(user_id,game_id) DO UPDATE SET picked_team_id=excluded.picked_team_id,
+ predicted_home_score=excluded.predicted_home_score,predicted_away_score=excluded.predicted_away_score,updated_at=CURRENT_TIMESTAMP`,
+		f.PredictedWinnerID, f.ProjHomeScore, f.ProjAwayScore, f.GameID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *Repository) GetGameForecast(gameID int64) (*GameForecast, error) {
@@ -5824,8 +5868,3 @@ func (r *Repository) assembleMatchupIntel(
 		SpecialistConsensusText: specialistConsensusText,
 	}
 }
-
-
-
-
-

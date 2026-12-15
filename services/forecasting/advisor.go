@@ -111,6 +111,9 @@ func (e *AdvisorEngine) BuildWeeklyAdvisor(
 		}
 
 		isHomeFav := homeProb >= awayProb
+		if fc != nil && fc.PredictedWinnerID != 0 {
+			isHomeFav = fc.PredictedWinnerID == g.HomeTeamID
+		}
 		var favTeam, dogTeam *db.Team
 		var favProb, dogProb, favPickPct, dogPickPct int
 		if isHomeFav {
@@ -241,7 +244,7 @@ func (e *AdvisorEngine) BuildWeeklyAdvisor(
 					oppPickPct = b.dogPickPct
 					evScore = b.evFav
 					headline = fmt.Sprintf("Ancla Protectora: %s (%d%%)", b.favTeam.Name, b.favProb)
-					reasoning = fmt.Sprintf("Favorito confiable. Arriesgar aquí no ofrece suficiente valor matemático frente al riesgo de ceder puntos.", )
+					reasoning = fmt.Sprintf("Favorito confiable. Arriesgar aquí no ofrece suficiente valor matemático frente al riesgo de ceder puntos.")
 				}
 
 			default: // "balanced"
