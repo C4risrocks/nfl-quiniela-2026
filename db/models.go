@@ -1116,41 +1116,38 @@ func (g *Game) IsGracePeriodActive(now time.Time) bool {
 	return g.isWeek1GraceGame(now) && (now.After(g.KickoffTime) || now.Equal(g.KickoffTime))
 }
 
-// IsGameOrWeekLocked checks if the game is locked under the given lock mode
+// FirstKickoff ignores missing start times when determining the weekly close.
+func FirstKickoff(games []*Game) *time.Time {
+	var first *time.Time
+	for _, g := range games {
+		if !g.KickoffTime.IsZero() && (first == nil || g.KickoffTime.Before(*first)) {
+			first = &g.KickoffTime
+		}
+	}
+	return first
+}
+
+// PickDeadline is the scheduled close. Manual locks and live results can close a game earlier.
+func (g *Game) PickDeadline(lockMode string, firstKickoff *time.Time) time.Time {
+	deadline := g.KickoffTime
+	if lockMode == "full_week" && firstKickoff != nil {
+		deadline = *firstKickoff
+	}
+	if g.WeekNumber == 1 && deadline.Before(Week1GraceDeadline) {
+		return Week1GraceDeadline
+	}
+	return deadline
+}
+
+// IsGameOrWeekLocked controls both editing and disclosure of other players' picks.
 func (g *Game) IsGameOrWeekLocked(now time.Time, lockMode string, firstKickoffInWeek *time.Time) bool {
 	if g.IsLocked {
 		return true
 	}
-
-	// Week 1 Special Grace Period:
-	// If now is before Thursday's grace deadline, games in Week 1 (including today's game)
-	// remain open and pickable regardless of status (in_progress/final) or lockMode.
 	if g.isWeek1GraceGame(now) {
 		return false
 	}
-
-	if g.Status == "in_progress" || g.Status == "final" {
-		return true
-	}
-
-	effectiveKickoff := g.KickoffTime
-	var effectiveFirstKickoff *time.Time
-	if firstKickoffInWeek != nil {
-		t := *firstKickoffInWeek
-		effectiveFirstKickoff = &t
-	}
-
-	if g.WeekNumber == 1 && effectiveKickoff.Before(Week1GraceDeadline) {
-		effectiveKickoff = Week1GraceDeadline
-	}
-	if g.WeekNumber == 1 && effectiveFirstKickoff != nil && effectiveFirstKickoff.Before(Week1GraceDeadline) {
-		effectiveFirstKickoff = &Week1GraceDeadline
-	}
-
-	if lockMode == "full_week" && effectiveFirstKickoff != nil {
-		return now.After(*effectiveFirstKickoff) || now.Equal(*effectiveFirstKickoff)
-	}
-	return now.After(effectiveKickoff) || now.Equal(effectiveKickoff)
+	return g.Status == "in_progress" || g.Status == "final" || !now.Before(g.PickDeadline(lockMode, firstKickoffInWeek))
 }
 
 // WinningTeamID returns pointer to winning team ID if final and not a tie

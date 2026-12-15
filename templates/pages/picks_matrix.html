@@ -179,9 +179,9 @@
         </div>
 
         <!-- Live Updating Table Container -->
-        <div id="matrix-table-container"
+        <div id="matrix-table-container" data-live-update data-week="{{.SelectedWeek.WeekNumber}}"
              hx-get="/picks/matrix?week={{.SelectedWeek.WeekNumber}}&partial=1"
-             hx-trigger="every 45s"
+             hx-trigger="nfl-week-updated from:window, online from:window, every 45s"
              hx-swap="innerHTML">
             {{template "picks_matrix_table.html" .}}
         </div>

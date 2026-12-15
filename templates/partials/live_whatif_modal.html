@@ -1125,7 +1125,8 @@ function whatIfSimulator() {
             this.scope = s;
             this.updateOddsAndLeverage();
         },
-        init() {
+        init() { this.loadScores(false); },
+        loadScores(refresh) {
             try {
                 const el = document.getElementById('whatif-payload-data');
                 if (el && el.textContent) {
@@ -1141,6 +1142,11 @@ function whatIfSimulator() {
                         this.pointsPerWin = data.points_per_win || 10;
                         if (data.season_info) {
                             this.seasonInfo = Object.assign(this.seasonInfo, data.season_info);
+                        }
+                        if (refresh) {
+                            this.updateOddsAndLeverage();
+                            if (this.currentScenario === 'live') this.simulateLiveScores();
+                            return;
                         }
                         if (this.currentUserId > 0) {
                             this.selectedPlayerId = this.currentUserId;

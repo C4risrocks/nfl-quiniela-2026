@@ -105,6 +105,7 @@ type LiveViewData struct {
 	UserProvisionalPts    int
 	UserLeadingGamesCount int
 	CurrentTime           time.Time
+	FirstKickoff          *time.Time
 	LockMode              string
 	WhatIfJSON            template.JS
 	FeatureFlags          map[string]*db.FeatureFlag
@@ -112,7 +113,6 @@ type LiveViewData struct {
 
 func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 	currentUser := auth.GetUserFromContext(r.Context())
-	now := time.Now()
 
 	season, err := h.repo.GetActiveSeason(h.seasonYear)
 	if err != nil {
@@ -223,29 +223,6 @@ func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 			}
 		}
 
-		switch g.Status {
-		case "in_progress":
-			liveCount++
-			if g.UserPick != nil && g.UserPick.IsProvisionalWinner(g) {
-				leadingGamesCount++
-				provisionalPoints += winnerPts * mult
-				if scoringMode == "weighted" && g.UserPick.PredictedHomeScore != nil && g.UserPick.PredictedAwayScore != nil && g.HomeScore != nil && g.AwayScore != nil {
-					if *g.UserPick.PredictedHomeScore == *g.HomeScore && *g.UserPick.PredictedAwayScore == *g.AwayScore {
-						provisionalPoints += exactBonus * mult
-					}
-					if (*g.UserPick.PredictedHomeScore - *g.UserPick.PredictedAwayScore) == (*g.HomeScore - *g.AwayScore) {
-						provisionalPoints += marginBonus * mult
-					}
-				}
-			}
-		case "final":
-			finalCount++
-			if g.UserPick != nil && g.UserPick.HasCorrectWinner() {
-				confirmedPoints += g.UserPick.TotalPoints()
-			}
-		default:
-			upcomingCount++
-		}
 	}
 
 	// Select featured game for Matchcast
@@ -295,33 +272,8 @@ func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 		featuredGame = games[0]
 	}
 
-	var firstKickoff *time.Time
-	for _, g := range games {
-		if firstKickoff == nil || g.KickoffTime.Before(*firstKickoff) {
-			t := g.KickoffTime
-			firstKickoff = &t
-		}
-	}
-
-	featuredGameLocked := false
-	if featuredGame != nil {
-		featuredGameLocked = featuredGame.IsGameOrWeekLocked(now, lockMode, firstKickoff)
-	}
-
-	var featuredStats *db.GameCommunityStats
-	var featuredPicks []*db.Pick
 	var featuredSummary *db.GameDetailedSummary
 	if featuredGame != nil {
-		featuredStats, _ = h.repo.GetGameCommunityStats(featuredGame.ID)
-		featuredPicks, _ = h.repo.ListPicksForGame(featuredGame.ID)
-		// Sort picks alphabetically by username
-		sort.Slice(featuredPicks, func(i, j int) bool {
-			if featuredPicks[i].User == nil || featuredPicks[j].User == nil {
-				return false
-			}
-			return featuredPicks[i].User.Username < featuredPicks[j].User.Username
-		})
-
 		// Fetch full boxscore, player stats and scoring plays if ESPNGameID exists
 		if (featuredGame.Status == "in_progress" || featuredGame.Status == "scheduled") && featuredGame.ESPNGameID != "" {
 			if summary, err := h.espnClient.FetchGameSummary(featuredGame.ESPNGameID); err == nil && summary != nil && (summary.HasStats || summary.HasPlayerStats || len(summary.ScoringPlays) > 0 || summary.HasDrives || summary.StatusDetail != "" || summary.AwayScore != nil) {
@@ -390,6 +342,69 @@ func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 				}
 			}
 		}
+	}
+
+	// ESPN may have changed the featured score or status in this request.
+	// Evaluate points, visibility and the simulator from the same snapshot.
+	now := time.Now()
+	for _, g := range games {
+		switch g.Status {
+		case "in_progress":
+			liveCount++
+			if g.UserPick != nil && g.UserPick.IsProvisionalWinner(g) {
+				leadingGamesCount++
+				provisionalPoints += winnerPts * mult
+				if scoringMode == "weighted" && g.UserPick.PredictedHomeScore != nil && g.UserPick.PredictedAwayScore != nil && g.HomeScore != nil && g.AwayScore != nil {
+					if *g.UserPick.PredictedHomeScore == *g.HomeScore && *g.UserPick.PredictedAwayScore == *g.AwayScore {
+						provisionalPoints += exactBonus * mult
+					}
+					if (*g.UserPick.PredictedHomeScore - *g.UserPick.PredictedAwayScore) == (*g.HomeScore - *g.AwayScore) {
+						provisionalPoints += marginBonus * mult
+					}
+				}
+			}
+		case "final":
+			finalCount++
+			if g.UserPick != nil && g.UserPick.HasCorrectWinner() {
+				confirmedPoints += g.UserPick.TotalPoints()
+			}
+		default:
+			upcomingCount++
+		}
+	}
+
+	firstKickoff := db.FirstKickoff(games)
+	featuredGameLocked := false
+	if featuredGame != nil {
+		featuredGameLocked = featuredGame.IsGameOrWeekLocked(now, lockMode, firstKickoff)
+	}
+
+	var featuredStats *db.GameCommunityStats
+	var featuredPicks []*db.Pick
+	if featuredGame != nil {
+		featuredPicks, err = h.repo.ListPicksForGame(featuredGame.ID)
+		if err != nil {
+			return nil, err
+		}
+		if featuredGameLocked || (currentUser != nil && currentUser.IsAdmin()) {
+			featuredStats = db.CommunityStatsForPicks(featuredGame, featuredPicks)
+		}
+		if !featuredGameLocked {
+			for _, p := range featuredPicks {
+				if currentUser == nil || p.UserID != currentUser.ID {
+					p.PickedTeamID, p.PredictedHomeScore, p.PredictedAwayScore = nil, nil, nil
+					p.TeamCode = ""
+				}
+			}
+		}
+		// Sort picks alphabetically by username
+		sort.Slice(featuredPicks, func(i, j int) bool {
+			if featuredPicks[i].User == nil || featuredPicks[j].User == nil {
+				return false
+			}
+			return featuredPicks[i].User.Username < featuredPicks[j].User.Username
+		})
+
 	}
 
 	// ----------------------------------------------------
@@ -627,6 +642,7 @@ func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 		UserProvisionalPts:    provisionalPoints,
 		UserLeadingGamesCount: leadingGamesCount,
 		CurrentTime:           now,
+		FirstKickoff:          firstKickoff,
 		LockMode:              lockMode,
 		WhatIfJSON:            whatIfJSON,
 		FeatureFlags:          featureFlags,
@@ -767,4 +783,3 @@ func (h *LiveHandler) GameStatsModal(w http.ResponseWriter, r *http.Request) {
 
 	h.renderer.RenderPartial(w, "game_stats_modal.html", data)
 }
-

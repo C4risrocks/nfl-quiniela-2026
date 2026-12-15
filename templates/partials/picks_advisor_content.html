@@ -203,7 +203,7 @@
                     <!-- Mini Stat row -->
                     <div class="mt-2.5 pt-2 border-t border-zinc-800/60 flex items-center justify-between text-[11px] font-mono">
                         <span class="text-zinc-400">Prob: <strong class="text-white">{{if eq .RecommendedWinner.ID .Game.AwayTeam.ID}}{{.WinProbability}}{{else}}{{.OpponentWinProb}}{{end}}%</strong></span>
-                        <span class="text-zinc-500">Masa: {{if eq .RecommendedWinner.ID .Game.AwayTeam.ID}}{{.CommunityPickPct}}{{else}}{{.OpponentPickPct}}{{end}}%</span>
+                        {{if and .CommunityStats (gt .CommunityStats.TotalPicks 0)}}<span class="text-zinc-500">Masa: {{if eq .RecommendedWinner.ID .Game.AwayTeam.ID}}{{.CommunityPickPct}}{{else}}{{.OpponentPickPct}}{{end}}%</span>{{end}}
                     </div>
                 </div>
 
@@ -220,7 +220,7 @@
                     <!-- Mini Stat row -->
                     <div class="mt-2.5 pt-2 border-t border-zinc-800/60 flex items-center justify-between text-[11px] font-mono">
                         <span class="text-zinc-400">Prob: <strong class="text-white">{{if eq .RecommendedWinner.ID .Game.HomeTeam.ID}}{{.WinProbability}}{{else}}{{.OpponentWinProb}}{{end}}%</strong></span>
-                        <span class="text-zinc-500">Masa: {{if eq .RecommendedWinner.ID .Game.HomeTeam.ID}}{{.CommunityPickPct}}{{else}}{{.OpponentPickPct}}{{end}}%</span>
+                        {{if and .CommunityStats (gt .CommunityStats.TotalPicks 0)}}<span class="text-zinc-500">Masa: {{if eq .RecommendedWinner.ID .Game.HomeTeam.ID}}{{.CommunityPickPct}}{{else}}{{.OpponentPickPct}}{{end}}%</span>{{end}}
                     </div>
                 </div>
 
@@ -248,7 +248,7 @@
                     </div>
                 </div>
 
-                <!-- Community Bar -->
+                {{if and .CommunityStats (gt .CommunityStats.TotalPicks 0)}}
                 <div class="space-y-0.5 pt-1">
                     <div class="flex justify-between text-[10px]">
                         <span class="text-purple-400">Masa: {{if eq .RecommendedWinner.ID .Game.AwayTeam.ID}}{{.CommunityPickPct}}{{else}}{{.OpponentPickPct}}{{end}}%</span>
@@ -261,6 +261,9 @@
                         <div class="h-full bg-pink-500" style="width: {{$homeC}}%;"></div>
                     </div>
                 </div>
+                {{else}}
+                <p class="text-xs text-zinc-400">{{if .IsLocked}}Sin pronósticos.{{else}}Consenso protegido hasta el cierre.{{end}}</p>
+                {{end}}
             </div>
 
             <!-- Tactical Reasoning & Score Projection -->

@@ -89,7 +89,7 @@ func (h *PicksHandler) ShowPicks(w http.ResponseWriter, r *http.Request) {
 
 	// Fetch scoring config and calculate earliest kickoff for full-week lock
 	scoringCfg, _ := h.repo.GetScoringConfig()
-	firstKickoff := findFirstKickoff(games)
+	firstKickoff := db.FirstKickoff(games)
 	isFullWeekLocked := false
 	now := time.Now()
 	effectiveFirstKickoff := firstKickoff
@@ -277,7 +277,7 @@ func (h *PicksHandler) SavePick(w http.ResponseWriter, r *http.Request) {
 
 	scoringCfg, _ := h.repo.GetScoringConfig()
 	weekGames, _ := h.repo.ListGamesByWeek(game.WeekID)
-	firstKickoff := findFirstKickoff(weekGames)
+	firstKickoff := db.FirstKickoff(weekGames)
 
 	// Enforce lock check (per-game or full-week)
 	if game.IsGameOrWeekLocked(time.Now(), scoringCfg.LockMode, firstKickoff) {
@@ -369,7 +369,7 @@ func (h *PicksHandler) SaveScore(w http.ResponseWriter, r *http.Request) {
 
 	scoringCfg, _ := h.repo.GetScoringConfig()
 	weekGames, _ := h.repo.ListGamesByWeek(game.WeekID)
-	firstKickoff := findFirstKickoff(weekGames)
+	firstKickoff := db.FirstKickoff(weekGames)
 
 	// Enforce lock check
 	if game.IsGameOrWeekLocked(time.Now(), scoringCfg.LockMode, firstKickoff) {
@@ -468,7 +468,7 @@ func (h *PicksHandler) SaveAll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Error listing games", http.StatusInternalServerError)
 		return
 	}
-	firstKickoff := findFirstKickoff(weekGames)
+	firstKickoff := db.FirstKickoff(weekGames)
 	type change struct {
 		matchup    string
 		game       *db.Game
@@ -564,7 +564,28 @@ func (h *PicksHandler) SaveAll(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
 
+// communityVisibility uses the same week and kickoff as the save handlers.
+func communityVisibility(repo *db.Repository, game *db.Game) (bool, time.Time, error) {
+	mode, err := repo.GetSetting("lock_mode", "per_game")
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	var first *time.Time
+	if mode == "full_week" {
+		games, err := repo.ListGamesByWeek(game.WeekID)
+		if err != nil {
+			return false, time.Time{}, err
+		}
+		first = db.FirstKickoff(games)
+		if first == nil {
+			return false, time.Time{}, fmt.Errorf("missing kickoff for week %d", game.WeekID)
+		}
+	}
+	return game.IsGameOrWeekLocked(time.Now(), mode, first), game.PickDeadline(mode, first), nil
+}
+
 func (h *PicksHandler) CommunityPicks(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	gameIDStr := chi.URLParam(r, "gameId")
 	gameID, err := strconv.ParseInt(gameIDStr, 10, 64)
 	if err != nil {
@@ -578,14 +599,15 @@ func (h *PicksHandler) CommunityPicks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scoringCfg, _ := h.repo.GetScoringConfig()
-	weekGames, _ := h.repo.ListGamesByWeek(game.WeekID)
-	firstKickoff := findFirstKickoff(weekGames)
-
-	// Fair play check: only reveal picks once game/week is locked or live/final
-	if !game.IsGameOrWeekLocked(time.Now(), scoringCfg.LockMode, firstKickoff) {
+	visible, deadline, err := communityVisibility(h.repo, game)
+	if err != nil {
+		http.Error(w, "No se pudo verificar el cierre.", http.StatusInternalServerError)
+		return
+	}
+	if !visible {
 		h.renderer.RenderPartial(w, "community_picks.html", map[string]interface{}{
 			"LockedFairPlay": true,
+			"RevealAt":       deadline,
 			"Game":           game,
 		})
 		return
@@ -597,7 +619,7 @@ func (h *PicksHandler) CommunityPicks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stats, _ := h.repo.GetGameCommunityStats(gameID)
+	stats := db.CommunityStatsForPicks(game, picks)
 
 	h.renderer.RenderPartial(w, "community_picks.html", map[string]interface{}{
 		"Picks": picks,
@@ -685,19 +707,6 @@ func (h *PicksHandler) ComparePicks(w http.ResponseWriter, r *http.Request) {
 		"CurrentUser":   currentUser,
 		"SeasonHistory": seasonHistory,
 	})
-}
-
-func findFirstKickoff(games []*db.Game) *time.Time {
-	if len(games) == 0 {
-		return nil
-	}
-	earliest := games[0].KickoffTime
-	for _, g := range games[1:] {
-		if g.KickoffTime.Before(earliest) {
-			earliest = g.KickoffTime
-		}
-	}
-	return &earliest
 }
 
 func (h *PicksHandler) formatKickoff(t time.Time) string {
@@ -868,7 +877,17 @@ func (h *PicksHandler) PicksReadinessModal(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// ShowPicksAdvisor displays the AI Picks Advisor & Risk Matrix dashboard for Beta Users
+func (h *PicksHandler) advisorCommunity(weekID int64, games []*db.Game, user *db.User, mode string, first *time.Time, now time.Time) map[int64]*db.GameCommunityStats {
+	stats, _ := h.repo.GetWeekCommunityStats(weekID)
+	for _, g := range games {
+		if !user.IsAdmin() && !g.IsGameOrWeekLocked(now, mode, first) {
+			delete(stats, g.ID)
+		}
+	}
+	return stats
+}
+
+// ShowPicksAdvisor displays the AI Picks Advisor & Risk Matrix dashboard for Beta Users.
 func (h *PicksHandler) ShowPicksAdvisor(w http.ResponseWriter, r *http.Request) {
 	user := auth.GetUserFromContext(r.Context())
 	if user == nil {
@@ -937,17 +956,11 @@ func (h *PicksHandler) ShowPicksAdvisor(w http.ResponseWriter, r *http.Request) 
 		forecasts = make(map[int64]*db.GameForecast)
 	}
 
-	commStats := make(map[int64]*db.GameCommunityStats, len(games))
-	for _, g := range games {
-		if cs, _ := h.repo.GetGameCommunityStats(g.ID); cs != nil {
-			commStats[g.ID] = cs
-		}
-	}
-
 	userPicks, _ := h.repo.GetUserPicksForWeek(user.ID, selectedWeek.ID)
 	scoringCfg, _ := h.repo.GetScoringConfig()
-	firstKickoff := findFirstKickoff(games)
+	firstKickoff := db.FirstKickoff(games)
 	now := time.Now()
+	commStats := h.advisorCommunity(selectedWeek.ID, games, user, scoringCfg.LockMode, firstKickoff, now)
 
 	presetID := r.URL.Query().Get("preset")
 	if presetID == "" {
@@ -1031,16 +1044,11 @@ func (h *PicksHandler) ApplyAdvisorPicks(w http.ResponseWriter, r *http.Request)
 
 	games, _ := h.repo.ListGamesByWeek(week.ID)
 	forecasts, _ := h.repo.GetWeekForecasts(week.ID)
-	commStats := make(map[int64]*db.GameCommunityStats, len(games))
-	for _, g := range games {
-		if cs, _ := h.repo.GetGameCommunityStats(g.ID); cs != nil {
-			commStats[g.ID] = cs
-		}
-	}
 	userPicks, _ := h.repo.GetUserPicksForWeek(user.ID, week.ID)
 	scoringCfg, _ := h.repo.GetScoringConfig()
-	firstKickoff := findFirstKickoff(games)
+	firstKickoff := db.FirstKickoff(games)
 	now := time.Now()
+	commStats := h.advisorCommunity(week.ID, games, user, scoringCfg.LockMode, firstKickoff, now)
 
 	overview := h.advisor.BuildWeeklyAdvisor(
 		week,

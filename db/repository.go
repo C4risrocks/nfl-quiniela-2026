@@ -1270,12 +1270,12 @@ func (r *Repository) ListPicksForGame(gameID int64) ([]*Pick, error) {
 
 	query := `
 	SELECT p.id, p.user_id, p.game_id, p.picked_team_id, p.predicted_home_score, p.predicted_away_score, p.points_earned, p.bonus_points, p.is_correct, p.updated_at,
-	       u.id, u.username, u.email, u.role, u.avatar_url, u.favorite_team_id, COALESCE(u.bio, ''), COALESCE(u.featured_badge_code, ''),
+	       u.id, u.username, u.email, u.role, COALESCE(u.avatar_url, ''), u.favorite_team_id, COALESCE(u.bio, ''), COALESCE(u.featured_badge_code, ''),
 	       COALESCE(t.code, '') as team_code
 	FROM picks p
 	JOIN users u ON p.user_id = u.id
 	LEFT JOIN teams t ON p.picked_team_id = t.id
-	WHERE p.game_id = ? AND COALESCE(u.role, 'player') != 'admin'
+	WHERE p.game_id = ? AND (p.picked_team_id IS NOT NULL OR p.predicted_home_score IS NOT NULL OR p.predicted_away_score IS NOT NULL) AND COALESCE(u.role, 'player') != 'admin'
 	ORDER BY u.username ASC`
 
 	rows, err := r.db.Query(query, gameID)
@@ -1315,8 +1315,7 @@ func (r *Repository) ListPicksForGame(gameID int64) ([]*Pick, error) {
 		p.User = &u
 		picks = append(picks, &p)
 	}
-	rows.Close()
-	return picks, nil
+	return picks, rows.Err()
 }
 
 func (r *Repository) GetAllUsersPicksForWeek(weekID int64) ([]*UserWeekSimulationData, error) {
@@ -1376,12 +1375,17 @@ func (r *Repository) GetGameCommunityStats(gameID int64) (*GameCommunityStats, e
 		return nil, err
 	}
 
+	return CommunityStatsForPicks(game, picks), nil
+}
+
+// CommunityStatsForPicks computes the distribution from the same rows shown to the viewer.
+func CommunityStatsForPicks(game *Game, picks []*Pick) *GameCommunityStats {
 	stats := &GameCommunityStats{
 		TotalPicks: len(picks),
 	}
 
 	if len(picks) == 0 {
-		return stats, nil
+		return stats
 	}
 
 	var homeCount, awayCount int
@@ -1419,7 +1423,7 @@ func (r *Repository) GetGameCommunityStats(gameID int64) (*GameCommunityStats, e
 		stats.AvgAwayScore = &avgAway
 	}
 
-	return stats, nil
+	return stats
 }
 
 // GetWeekCommunityStats returns aggregated community pick stats for all games in a given week in a single query
@@ -1434,7 +1438,7 @@ func (r *Repository) GetWeekCommunityStats(weekID int64) (map[int64]*GameCommuni
 		LEFT JOIN (
 			picks p 
 			JOIN users u ON p.user_id = u.id AND COALESCE(u.role, 'player') != 'admin'
-		) ON p.game_id = g.id
+		) ON p.game_id = g.id AND (p.picked_team_id IS NOT NULL OR p.predicted_home_score IS NOT NULL OR p.predicted_away_score IS NOT NULL)
 		WHERE g.week_id = ?
 		GROUP BY g.id
 	`
@@ -1520,16 +1524,7 @@ func (r *Repository) GetHeadToHeadComparison(weekID, userAID, userBID int64) (*H
 		}
 	}
 
-	var firstKickoff *time.Time
-	if len(games) > 0 {
-		earliest := games[0].KickoffTime
-		for _, g := range games[1:] {
-			if g.KickoffTime.Before(earliest) {
-				earliest = g.KickoffTime
-			}
-		}
-		firstKickoff = &earliest
-	}
+	firstKickoff := FirstKickoff(games)
 	now := time.Now()
 
 	var matchups []*HeadToHeadMatchup
@@ -2623,16 +2618,7 @@ func (r *Repository) GetPicksMatrixForWeek(weekID int64, currentUserID int64) (*
 	scoringCfg, _ := r.GetScoringConfig()
 	now := time.Now()
 
-	var firstKickoff *time.Time
-	for _, g := range games {
-		if !g.KickoffTime.IsZero() {
-			if firstKickoff == nil || g.KickoffTime.Before(*firstKickoff) {
-				t := g.KickoffTime
-				firstKickoff = &t
-			}
-		}
-	}
-
+	firstKickoff := FirstKickoff(games)
 	effectiveFirstKickoff := firstKickoff
 	if week.WeekNumber == 1 && effectiveFirstKickoff != nil && effectiveFirstKickoff.Before(Week1GraceDeadline) && now.Before(Week1GraceDeadline) {
 		effectiveFirstKickoff = &Week1GraceDeadline

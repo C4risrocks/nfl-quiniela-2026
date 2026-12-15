@@ -1,5 +1,9 @@
 <div class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto overscroll-contain"
-     data-close-modal="backdrop"
+     data-close-modal="backdrop" data-live-update
+     hx-get="/picks/compare?rival_id={{.Comparison.UserB.ID}}&week_id={{.Comparison.Week.ID}}"
+     hx-trigger="nfl-week-updated from:window, online from:window, every 45s"
+     hx-target="this" hx-swap="none"
+     hx-disinherit="hx-select hx-swap" hx-request='{"timeout":15000}'
      @click.self="window.closeH2HModal()"
      @keydown.escape.window="window.closeH2HModal()"
      x-data="{

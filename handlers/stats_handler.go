@@ -128,7 +128,20 @@ func (h *StatsHandler) MatchupIntelModal(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	game, err := h.repo.GetGameByID(gameID)
+	if err != nil || game == nil {
+		http.Error(w, "Partido no disponible", http.StatusNotFound)
+		return
+	}
+	visible, _, err := communityVisibility(h.repo, game)
+	if err != nil {
+		http.Error(w, "No se pudo verificar el cierre.", http.StatusInternalServerError)
+		return
+	}
+	viewer := auth.GetUserFromContext(r.Context())
+	w.Header().Set("Cache-Control", "private, no-store")
 	h.renderer.RenderPartial(w, "game_matchup_intel_modal.html", map[string]interface{}{
-		"Intel": intel,
+		"ShowCommunity": visible || (viewer != nil && viewer.IsAdmin()),
+		"Intel":         intel,
 	})
 }

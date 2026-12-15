@@ -51,6 +51,11 @@ func TestLiveHandler_ScoringProjectionAccuracy(t *testing.T) {
 	}
 	_ = repo.UpdatePickPoints(pickFinal.ID, ptsEarned, 0, &isCorrect)
 
+	// Keep the simulated games independent of real ESPN results for the seeded IDs.
+	if _, err := repo.GetDB().Exec("UPDATE games SET espn_game_id = '' WHERE id IN (?, ?)", gLive1.ID, gLive2.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	// Game 2: IN_PROGRESS (Home team leading 21 - 10)
 	live1HScore := 21
 	live1AScore := 10

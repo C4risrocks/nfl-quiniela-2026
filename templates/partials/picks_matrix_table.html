@@ -89,7 +89,7 @@
         <!-- Table Body -->
         <tbody class="divide-y divide-zinc-900 font-sans">
             {{range $rowIndex, $row := .Matrix.Rows}}
-                <tr x-show="matchesRow({{$row.Rank}}, {{$row.IsCurrent}}, {{sub $row.TotalPoints $.Matrix.CurrentUserPts}}, '{{$row.User.Username}}')"
+                <tr data-live-key="matrix-{{$row.User.ID}}" x-show="matchesRow({{$row.Rank}}, {{$row.IsCurrent}}, {{sub $row.TotalPoints $.Matrix.CurrentUserPts}}, '{{$row.User.Username}}')"
                     class="transition-colors hover:bg-zinc-900/40 {{if $row.IsCurrent}}bg-white/[0.04] font-medium{{end}}">
                     
                     <!-- Sticky Left Column: Player Info -->

@@ -1,14 +1,20 @@
 {{if .LockedFairPlay}}
-<div class="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800/90 text-center text-xs text-zinc-400 space-y-1.5 shadow-sm">
+<div data-reveal-at="{{.RevealAt.UnixMilli}}" class="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800/90 text-center text-xs text-zinc-400 space-y-1.5 shadow-sm">
     <div class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs mb-0.5">
         <i class="fa-solid fa-lock"></i>
     </div>
     <div class="font-bold text-zinc-200 text-xs">Pronósticos protegidos por Fair Play</div>
     <p class="text-[11px] text-zinc-400 max-w-xs mx-auto">
-        Los pronósticos de todos los participantes se revelarán automáticamente al momento del kickoff de este partido.
+        Los pronósticos se mostrarán al cierre, el {{formatDate .RevealAt}} (hora de Ciudad de México).
     </p>
 </div>
 {{else if .Picks}}
+{{if or (eq .Game.Status "in_progress") (eq .Game.Status "final")}}
+    <div class="text-center text-xs font-semibold text-white">
+        {{.Game.AwayTeam.Code}} {{.Game.AwayScoreVal}} – {{.Game.HomeScoreVal}} {{.Game.HomeTeam.Code}}
+        · {{if eq .Game.Status "final"}}Final{{else}}En vivo{{end}}
+    </div>
+{{end}}
 <div class="space-y-3">
     {{if and .Stats (gt .Stats.TotalPicks 0)}}
         <!-- Community Distribution Summary Bar -->
@@ -54,7 +60,7 @@
             {{$isAway := .IsPickedTeam $.Game.AwayTeamID}}
             {{$isHome := .IsPickedTeam $.Game.HomeTeamID}}
 
-            <div class="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800 text-xs hover:border-zinc-700 transition-colors flex flex-col justify-between gap-2 shadow-xs" {{if .User.FavoriteTeam}}style="border-left: 2.5px solid {{.User.FavoriteTeam.PrimaryColor}};"{{end}}>
+            <div data-live-key="community-{{.UserID}}" class="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800 text-xs hover:border-zinc-700 transition-colors flex flex-col justify-between gap-2 shadow-xs" {{if .User.FavoriteTeam}}style="border-left: 2.5px solid {{.User.FavoriteTeam.PrimaryColor}};"{{end}}>
                 <!-- User row -->
                 <div class="flex items-center justify-between gap-1.5">
                     <div class="flex items-center space-x-2 min-w-0">
@@ -89,7 +95,7 @@
                     <!-- Head-to-Head Compare Button -->
                     <button type="button" 
                             hx-get="/picks/compare?rival_id={{.User.ID}}&week_id={{$.Game.WeekID}}"
-                            hx-target="#h2h-modal-container"
+                            hx-target="#h2h-modal-container" hx-swap="innerHTML"
                             title="Comparar quiniela contra {{.User.Username}}"
                             class="p-1 text-zinc-500 hover:text-white hover:bg-zinc-800 rounded transition-colors cursor-pointer"
                             onclick="event.stopPropagation()">

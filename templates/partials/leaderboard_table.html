@@ -4,7 +4,7 @@
     <div class="md:hidden space-y-2.5">
         {{if .Leaderboard}}
             {{range .Leaderboard}}
-                <div class="p-3.5 rounded-2xl border transition-all {{if .IsAI}}bg-indigo-950/20 border-indigo-500/30 hover:border-indigo-500/50 shadow-sm{{else if and $.CurrentUser (eq .UserID $.CurrentUser.ID)}}bg-zinc-900/90 border-white/40 ring-1 ring-white/20 shadow-md{{else}}bg-zinc-950/80 border-zinc-800/80 hover:border-zinc-700{{end}}"
+                <div data-live-key="mobile-{{.UserID}}" class="p-3.5 rounded-2xl border transition-all {{if .IsAI}}bg-indigo-950/20 border-indigo-500/30 hover:border-indigo-500/50 shadow-sm{{else if and $.CurrentUser (eq .UserID $.CurrentUser.ID)}}bg-zinc-900/90 border-white/40 ring-1 ring-white/20 shadow-md{{else}}bg-zinc-950/80 border-zinc-800/80 hover:border-zinc-700{{end}}"
                      {{if and .FavoriteTeam (not .IsAI) (or (not $.CurrentUser) (ne .UserID $.CurrentUser.ID))}}style="border-left: 3px solid {{.FavoriteTeam.PrimaryColor}};"{{end}}>
                     <div class="flex items-center justify-between">
                         
@@ -203,7 +203,7 @@
             <tbody class="divide-y divide-[#1a1a1a] text-zinc-200">
                 {{if .Leaderboard}}
                     {{range .Leaderboard}}
-                        <tr class="transition-colors hover:bg-zinc-900/50 {{if .IsAI}}bg-indigo-950/20 border-l-2 border-l-indigo-500 font-medium{{else if and $.CurrentUser (eq .UserID $.CurrentUser.ID)}}bg-zinc-900/80 border-l-2 border-l-white font-medium{{end}}"
+                        <tr data-live-key="row-{{.UserID}}" class="transition-colors hover:bg-zinc-900/50 {{if .IsAI}}bg-indigo-950/20 border-l-2 border-l-indigo-500 font-medium{{else if and $.CurrentUser (eq .UserID $.CurrentUser.ID)}}bg-zinc-900/80 border-l-2 border-l-white font-medium{{end}}"
                             {{if and .FavoriteTeam (not .IsAI) (or (not $.CurrentUser) (ne .UserID $.CurrentUser.ID))}}style="border-left: 2px solid {{.FavoriteTeam.PrimaryColor}}60;"{{end}}>
                             
                             <!-- Rank Column -->

@@ -114,10 +114,10 @@
     <script src="https://unpkg.com/htmx.org@2.0.2"></script>
     <script src="https://unpkg.com/htmx-ext-sse@2.2.2/sse.js"></script>
 
+    <script src="/static/js/community.js"></script>
     <!-- Core Modal Definitions (available before Alpine initializes) -->
     <script>
         window.__modalOpen = false;
-        window.__rivalsOpen = false;
         window.createRivalsModal = function() {
             return {
                 isOpen: false,
@@ -125,7 +125,6 @@
                 rivalSearch: '',
                 open() {
                     this.isOpen = true;
-                    window.__rivalsOpen = true;
                     window.__modalOpen = true;
                     try { document.body.classList.add('overflow-hidden'); } catch(e) {}
                     const m = document.getElementById('rivals-modal');
@@ -133,7 +132,6 @@
                 },
                 close() {
                     this.isOpen = false;
-                    window.__rivalsOpen = false;
                     window.__modalOpen = false;
                     try { document.body.classList.remove('overflow-hidden'); } catch(e) {}
                     const m = document.getElementById('rivals-modal');
@@ -156,7 +154,9 @@
         // Backwards compatibility alias
         window.rivalsModalComponent = window.createRivalsModal;
     </script>
-    <!-- Alpine.js -->
+    <!-- Load Morph before the matching Alpine core. -->
+    <script defer src="https://unpkg.com/@alpinejs/morph@3.14.1/dist/cdn.min.js"></script>
+    <script defer src="/static/js/live-updates.js"></script>
     <script defer src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js"></script>
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -781,54 +781,6 @@
     <script>
         (function() {
             window.__modalOpen = false;
-            window.__rivalsOpen = false;
-            window.__openDrawers = window.__openDrawers || new Set();
-
-            // Check if ANY rivals modal or drawer is open across the entire page
-            window.__hasRivalsOpen = function() {
-                if (window.__rivalsOpen) return true;
-                if (window.__openDrawers && window.__openDrawers.size > 0) return true;
-                const rivalsModal = document.getElementById('rivals-modal');
-                if (rivalsModal && rivalsModal.style.display !== 'none' && !rivalsModal.classList.contains('hidden') && !rivalsModal.hasAttribute('x-cloak')) {
-                    const style = window.getComputedStyle(rivalsModal);
-                    if (style.display !== 'none' && style.visibility !== 'hidden' && (rivalsModal.offsetWidth > 0 || rivalsModal.offsetHeight > 0)) {
-                        return true;
-                    }
-                }
-                const activeDrawers = Array.from(document.querySelectorAll('[id^="live-community-"]')).filter(function(el) {
-                    const parent = el.closest('[x-show="openCommunity"]');
-                    if (parent) {
-                        if (parent.hasAttribute('x-cloak')) return false;
-                        const style = window.getComputedStyle(parent);
-                        return style.display !== 'none' && style.visibility !== 'hidden' && (parent.offsetWidth > 0 || parent.offsetHeight > 0);
-                    }
-                    return false;
-                });
-                if (activeDrawers.length > 0) return true;
-                return false;
-            };
-
-            // HTMX + Alpine 3 Integration: safely initialize Alpine tree without double-init corruption
-            const initializedAlpineNodes = new WeakSet();
-            function reinitAlpine(e) {
-                if (!window.Alpine) return;
-                let el = null;
-                if (e.detail) {
-                    if (e.detail.elt && document.contains(e.detail.elt)) el = e.detail.elt;
-                    else if (e.detail.target && document.contains(e.detail.target)) el = e.detail.target;
-                    else if (e.detail.target && e.detail.target.id) el = document.getElementById(e.detail.target.id);
-                }
-                if (el && !initializedAlpineNodes.has(el)) {
-                    initializedAlpineNodes.add(el);
-                    try {
-                        window.Alpine.initTree(el);
-                    } catch(err) {
-                        console.debug('Alpine.initTree error:', err);
-                    }
-                }
-            }
-
-            document.addEventListener('htmx:afterSettle', reinitAlpine);
 
             function isModalVisible(el) {
                 if (!el || !el.isConnected) return false;
@@ -855,12 +807,10 @@
             }
 
             function cleanupModalState() {
-                const hasOpen = checkAnyModalOpen() || window.__hasRivalsOpen();
+                const hasOpen = checkAnyModalOpen();
                 if (!hasOpen) {
                     document.body.classList.remove('overflow-hidden');
                     window.__modalOpen = false;
-                    window.__rivalsOpen = false;
-                    if (window.__openDrawers) window.__openDrawers.clear();
                 }
             }
 
@@ -892,42 +842,11 @@
                 cleanupModalState();
             };
 
-            // Active Scroll & Swap Protection for Live Polling
-            let lastLiveScrollY = 0;
-
             document.addEventListener('htmx:beforeRequest', function(e) {
-                if (e.detail && e.detail.target && e.detail.target.id === 'game-stats-modal-container') {
-                    window.__statsModalClosed = false;
-                }
-                if (e.detail && e.detail.target && e.detail.target.id === 'live-content-container') {
-                    lastLiveScrollY = window.scrollY;
-                    if (window.__hasRivalsOpen() || window.__modalOpen || window.__whatIfOpen) {
-                        e.preventDefault();
-                    }
-                }
+                if (e.detail.target?.id === 'game-stats-modal-container') window.__statsModalClosed = false;
             });
-
             document.addEventListener('htmx:beforeSwap', function(e) {
-                if (e.detail && e.detail.target && e.detail.target.id === 'game-stats-modal-container') {
-                    if (window.__statsModalClosed) {
-                        e.detail.shouldSwap = false;
-                        e.preventDefault();
-                    }
-                }
-                if (e.detail && e.detail.target && e.detail.target.id === 'live-content-container') {
-                    if (window.__hasRivalsOpen() || window.__modalOpen || window.__whatIfOpen) {
-                        e.detail.shouldSwap = false;
-                        e.preventDefault();
-                    }
-                }
-            });
-
-            document.addEventListener('htmx:afterSwap', function(e) {
-                if (e.detail && e.detail.target && e.detail.target.id === 'live-content-container') {
-                    if (lastLiveScrollY > 0 && Math.abs(window.scrollY - lastLiveScrollY) > 50) {
-                        window.scrollTo({ top: lastLiveScrollY, behavior: 'instant' });
-                    }
-                }
+                if (e.detail.target?.id === 'game-stats-modal-container' && window.__statsModalClosed) e.preventDefault();
             });
 
             function safelyCloseModalElement(modal) {
@@ -996,8 +915,6 @@
 
                     window.dispatchEvent(new CustomEvent('close-whatif'));
                     window.dispatchEvent(new CustomEvent('close-rivals'));
-                    window.__rivalsOpen = false;
-                    if (window.__openDrawers) window.__openDrawers.clear();
                     setTimeout(cleanupModalState, 30);
                 }
             }, true);
@@ -1014,8 +931,6 @@
 
                     window.dispatchEvent(new CustomEvent('close-whatif'));
                     window.dispatchEvent(new CustomEvent('close-rivals'));
-                    window.__rivalsOpen = false;
-                    if (window.__openDrawers) window.__openDrawers.clear();
                     setTimeout(cleanupModalState, 30);
                 }
             });

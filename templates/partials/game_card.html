@@ -516,7 +516,7 @@
                 {{end}}
 
                 <div class="flex justify-between items-center pt-1 text-[10px] font-mono text-zinc-500">
-                    <span>Tendencia Quiniela: {{if .Game.Intel}}{{.Game.Intel.AwayTeam.Code}} {{printf "%.0f" .Game.Intel.CommunityAwayPct}}% vs {{printf "%.0f" .Game.Intel.CommunityHomePct}}% {{.Game.Intel.HomeTeam.Code}}{{else}}--{{end}}</span>
+                    <span>Tendencia Quiniela: {{if and $canViewDistribution .Game.Intel}}{{.Game.Intel.AwayTeam.Code}} {{printf "%.0f" .Game.Intel.CommunityAwayPct}}% vs {{printf "%.0f" .Game.Intel.CommunityHomePct}}% {{.Game.Intel.HomeTeam.Code}}{{else}}--{{end}}</span>
                     <button type="button"
                             hx-get="/games/{{.Game.ID}}/intel"
                             hx-target="#game-stats-modal-container"
@@ -552,7 +552,7 @@
             </div>
         {{else}}
             <!-- Fair Play Shield: Community pick distribution is hidden until kickoff -->
-            <div class="my-2 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-xs shadow-inner flex items-center justify-between text-zinc-400">
+            <div data-community-shield class="my-2 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-xs shadow-inner flex items-center justify-between text-zinc-400">
                 <div class="flex items-center space-x-2">
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 shrink-0">
                         <i class="fa-solid fa-users mr-1 text-[9px]"></i>Comunidad
@@ -723,7 +723,10 @@
     {{end}}
 
     <!-- Actions Row: Game Stats Modal & Community Picks Drawer -->
-    <div x-data="{ openCommunity: false }" class="mt-2.5 pt-2 border-t border-[#1c1c1c] space-y-2">
+    <div x-data="communityDrawer()"
+         @nfl-week-updated.window="refreshCommunity()"
+         @online.window="refreshCommunity()"
+         @visibilitychange.document="refreshCommunity()" class="mt-2.5 pt-2 border-t border-[#1c1c1c] space-y-2">
         <div class="flex items-center justify-between gap-2">
             <div class="flex items-center space-x-1.5">
                 {{if eq .Game.Status "in_progress"}}
@@ -763,9 +766,11 @@
 
             <!-- Toggle Community Drawer Button -->
             <button type="button"
-                    @click.prevent="openCommunity = !openCommunity; if (openCommunity && !$el.dataset.loaded) { htmx.trigger($el, 'load-community'); $el.dataset.loaded = 'true'; }"
+                    x-ref="communityButton" data-community-toggle :aria-expanded="openCommunity"
+                    @click.prevent="toggleCommunity()"
+                    hx-request='{"timeout":10000}'
                     hx-get="/picks/community/{{.Game.ID}}"
-                    hx-target="#community-list-{{.Game.ID}}"
+                    aria-controls="community-list-{{.Game.ID}}" hx-target="#community-list-{{.Game.ID}}"
                     hx-swap="innerHTML"
                     hx-trigger="load-community"
                     class="inline-flex items-center space-x-1.5 text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 py-1 px-2.5 rounded-lg bg-zinc-900/40 hover:bg-zinc-800/60 border border-zinc-800/60 transition-colors cursor-pointer">
@@ -776,11 +781,12 @@
         </div>
 
         <div x-show="openCommunity" x-cloak class="pt-2 border-t border-zinc-900">
-            <div id="community-list-{{.Game.ID}}" class="space-y-1.5 text-xs text-zinc-300">
-                <div class="py-2 text-center text-zinc-500 text-xs">
-                    <i class="fa-solid fa-spinner fa-spin mr-1"></i> Cargando pronósticos...
-                </div>
+            <div x-show="failed" role="alert" class="p-3 text-xs text-amber-300">
+                No se pudieron actualizar los pronósticos.
+                <button type="button" class="font-bold underline p-2" @click="refreshCommunity()" :disabled="loading">Reintentar</button>
             </div>
+            <div x-show="loading && initialLoad" role="status" class="text-xs text-zinc-400">Actualizando pronósticos…</div>
+            <div id="community-list-{{.Game.ID}}" data-community-list :aria-busy="loading" class="space-y-1.5 text-xs text-zinc-300"></div>
         </div>
     </div>
 

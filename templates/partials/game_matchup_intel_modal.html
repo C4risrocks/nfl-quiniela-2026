@@ -288,7 +288,7 @@
                 </div>
                 {{end}}
 
-                <!-- Community Quiniela Picks Distribution -->
+                {{if .ShowCommunity}}
                 <div class="p-4 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-2">
                     <div class="flex justify-between items-center text-xs">
                         <span class="font-mono text-zinc-400 flex items-center">
@@ -303,6 +303,7 @@
                         <div class="bg-amber-500 h-full transition-all" style="width: {{.Intel.CommunityHomePct}}%;"></div>
                     </div>
                 </div>
+                {{else}}<p class="text-xs text-zinc-400">La tendencia se mostrará al cierre de los pronósticos.</p>{{end}}
             </div>
 
             <!-- TAB: INJURY REPORT -->

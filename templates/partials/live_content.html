@@ -1,7 +1,7 @@
-<div id="live-content-container" 
+<div id="live-content-container" data-live-update data-week="{{.SelectedWeek.WeekNumber}}"
      hx-get="/live/content?week={{.SelectedWeek.WeekNumber}}{{if .FeaturedGame}}&game_id={{.FeaturedGame.ID}}{{end}}" 
-     hx-trigger="nfl-week-updated from:window [!window.__modalOpen && !window.__whatIfOpen && !window.__rivalsOpen && !window.__hasRivalsOpen()], every 25s [!window.__modalOpen && !window.__whatIfOpen && !window.__rivalsOpen && !window.__hasRivalsOpen()]" 
-     hx-swap="outerHTML ignoreTitle:true show:none scroll:none"
+     hx-trigger="nfl-week-updated from:window, online from:window, every 25s"
+     hx-swap="none" hx-disinherit="hx-swap"
      class="space-y-6"
      x-data="{ 
         activeFilter: (function() { try { return sessionStorage.getItem('nfl_live_filter') || 'all'; } catch(e) { return 'all'; } })(), 
@@ -172,7 +172,7 @@
             <div class="flex items-center space-x-2 overflow-x-auto pb-2 scroll-smooth no-scrollbar">
                 {{range .Games}}
                     {{$isActive := eq .ID $fg.ID}}
-                    <button type="button"
+                    <button type="button" data-live-key="select-{{.ID}}"
                             hx-get="/live/content?week={{$.SelectedWeek.WeekNumber}}&game_id={{.ID}}"
                             hx-target="#live-content-container"
                             hx-swap="outerHTML"
@@ -576,9 +576,10 @@
                             <!-- Interactive SVG Chart -->
                             {{if $chart}}
                             <div class="p-3 sm:p-5 rounded-2xl bg-zinc-900/50 border border-zinc-800 space-y-3"
+                                 data-chart-points="{{$chart.PointsJSON}}"
                                  x-data="{
                                      hoveredPt: null,
-                                     points: {{$chart.PointsJSON}},
+                                     get points() { return JSON.parse(this.$root.dataset.chartPoints) },
                                      onHover(e) {
                                          if (!this.points || this.points.length === 0) return;
                                          const rect = e.currentTarget.getBoundingClientRect();
@@ -647,8 +648,8 @@
 
                                         <!-- Hovered Interactive Point Circle -->
                                         <circle x-show="hoveredPt" 
-                                                :cx="hoveredPt?.x" 
-                                                :cy="hoveredPt?.y" 
+                                                :cx="hoveredPt?.x ?? 0"
+                                                :cy="hoveredPt?.y ?? 0"
                                                 r="5" 
                                                 fill="#fbbf24" 
                                                 stroke="#ffffff" 
@@ -1127,7 +1128,7 @@
 
                             <div class="space-y-2.5">
                                 {{range $dIdx, $drv := $.FeaturedSummary.Drives}}
-                                    <div x-data="{ openPlays: false }" class="rounded-xl border border-zinc-800/80 bg-zinc-950/70 overflow-hidden transition-all hover:border-zinc-700/80">
+                                    <div data-live-key="drive-{{if $drv.ID}}{{$drv.ID}}{{else}}{{$dIdx}}{{end}}" x-data="{ openPlays: false }" class="rounded-xl border border-zinc-800/80 bg-zinc-950/70 overflow-hidden transition-all hover:border-zinc-700/80">
                                         <!-- Drive Summary Header (Clickable Accordion Trigger) -->
                                         <div @click="openPlays = !openPlays" class="p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 cursor-pointer hover:bg-zinc-900/40 select-none">
                                             <div class="flex items-center space-x-3 min-w-0">
@@ -1254,7 +1255,7 @@
 
                                 <!-- Rivals Picks Modal Button -->
                                 <button type="button" 
-                                        @click="window.dispatchEvent(new CustomEvent('open-rivals')); const m = document.getElementById('rivals-modal'); if (m) { m.style.display = 'flex'; if (window.Alpine && Alpine.$data(m)?.open) { Alpine.$data(m).open(); } }"
+                                        @click="$dispatch('open-rivals')"
                                         title="Ver pronósticos detallados de los rivales en este partido"
                                         class="group inline-flex items-center justify-between sm:justify-start space-x-2.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-950/70 via-blue-950/50 to-zinc-900 border border-cyan-500/40 hover:border-cyan-400 text-white text-xs font-bold transition-all shadow-md hover:scale-[1.02] active:scale-[0.98] cursor-pointer">
                                     {{if .FeaturedPicks}}
@@ -1429,7 +1430,7 @@
 
                         <!-- Embedded Community / Rivals Picks Grid directly in Matchcast Tab -->
                         {{if .FeaturedPicks}}
-                            <div x-data="{ 
+                            <div data-live-key="embedded-rivals" x-data="{
                                     embeddedTab: 'all', 
                                     embeddedSearch: '',
                                     matchesSearch(name) {
@@ -1521,7 +1522,7 @@
                                         {{$isCurrent := and $.User (eq .User.ID $.User.ID)}}
                                         {{$isDirectRival := or (and $myPickIsAway $isUserHome) (and $myPickIsHome $isUserAway)}}
                                         {{$isAlly := or (and $myPickIsAway $isUserAway) (and $myPickIsHome $isUserHome)}}
-                                        <div x-show="matchesSearch('{{.User.Username}}') && matchesTab({{if $isUserAway}}true{{else}}false{{end}}, {{if $isUserHome}}true{{else}}false{{end}}, {{if $isDirectRival}}true{{else}}false{{end}}, {{if $isAlly}}true{{else}}false{{end}})"
+                                        <div data-live-key="rival-{{.User.ID}}" x-show="matchesSearch('{{.User.Username}}') && matchesTab({{if $isUserAway}}true{{else}}false{{end}}, {{if $isUserHome}}true{{else}}false{{end}}, {{if $isDirectRival}}true{{else}}false{{end}}, {{if $isAlly}}true{{else}}false{{end}})"
                                              class="p-2 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors
                                                     {{if $isCurrent}}bg-cyan-950/30 border-cyan-500/50 ring-1 ring-cyan-500/30{{else if $isUserAway}}bg-zinc-900/70 border-zinc-800/80{{else}}bg-zinc-900/70 border-zinc-800/80{{end}}">
                                             <div class="flex items-center space-x-2 min-w-0">
@@ -1653,10 +1654,10 @@
                             <div class="truncate">
                                 <div class="text-xs sm:text-sm font-black text-white flex items-center space-x-1">
                                     <span>{{$fg.AwayTeam.Code}}</span>
-                                    <span class="text-[10px] font-mono font-semibold text-cyan-400">({{$fg.AwayPickPercent}}%)</span>
+                                    {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span class="text-[10px] font-mono font-semibold text-cyan-400">({{$fg.AwayPickPercent}}%)</span>{{end}}
                                 </div>
                                 <div class="text-[10px] text-zinc-400 truncate hidden sm:block">{{$fg.AwayTeam.Name}}</div>
-                                <div class="text-[9px] font-mono text-zinc-500">{{$fg.AwayPickCount}} picks</div>
+                                {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<div class="text-[9px] font-mono text-zinc-500">{{$fg.AwayPickCount}} picks</div>{{end}}
                             </div>
                         </div>
 
@@ -1692,11 +1693,11 @@
                         <div class="flex items-center space-x-2 min-w-0 flex-1 justify-end text-right">
                             <div class="truncate">
                                 <div class="text-xs sm:text-sm font-black text-white flex items-center justify-end space-x-1">
-                                    <span class="text-[10px] font-mono font-semibold text-amber-400">({{$fg.HomePickPercent}}%)</span>
+                                    {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span class="text-[10px] font-mono font-semibold text-amber-400">({{$fg.HomePickPercent}}%)</span>{{end}}
                                     <span>{{$fg.HomeTeam.Code}}</span>
                                 </div>
                                 <div class="text-[10px] text-zinc-400 truncate hidden sm:block">{{$fg.HomeTeam.Name}}</div>
-                                <div class="text-[9px] font-mono text-zinc-500">{{$fg.HomePickCount}} picks</div>
+                                {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<div class="text-[9px] font-mono text-zinc-500">{{$fg.HomePickCount}} picks</div>{{end}}
                             </div>
                             <img src="{{$fg.HomeTeam.LogoURL}}" alt="{{$fg.HomeTeam.Code}}" class="w-8 h-8 sm:w-10 sm:h-10 object-contain shrink-0 drop-shadow">
                         </div>
@@ -1720,7 +1721,7 @@
                                         class="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap flex items-center space-x-1.5">
                                     <img src="{{$fg.AwayTeam.LogoURL}}" class="w-3.5 h-3.5 object-contain">
                                     <span>{{$fg.AwayTeam.Code}}</span>
-                                    <span class="px-1 py-0.2 rounded text-[9px] bg-white/10 font-mono">{{$fg.AwayPickCount}}</span>
+                                    {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span class="px-1 py-0.2 rounded text-[9px] bg-white/10 font-mono">{{$fg.AwayPickCount}}</span>{{end}}
                                 </button>
 
                                 <button type="button"
@@ -1729,7 +1730,7 @@
                                         class="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap flex items-center space-x-1.5">
                                     <img src="{{$fg.HomeTeam.LogoURL}}" class="w-3.5 h-3.5 object-contain">
                                     <span>{{$fg.HomeTeam.Code}}</span>
-                                    <span class="px-1 py-0.2 rounded text-[9px] bg-white/10 font-mono">{{$fg.HomePickCount}}</span>
+                                    {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span class="px-1 py-0.2 rounded text-[9px] bg-white/10 font-mono">{{$fg.HomePickCount}}</span>{{end}}
                                 </button>
 
                                 {{if $fg.UserPick}}
@@ -1753,7 +1754,7 @@
                         <div class="relative flex-1 sm:max-w-xs">
                             <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 text-[10px]"></i>
                             <input type="text"
-                                   x-model="rivalSearch"
+                                   id="rivals-search" x-model="rivalSearch"
                                    placeholder="Buscar rival..."
                                    class="w-full pl-7 pr-7 py-1 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-cyan-500 text-[11px] text-white placeholder-zinc-500 focus:outline-none transition-colors">
                             <button type="button"
@@ -1791,7 +1792,7 @@
                         {{$isLiveWinning := and (eq $fg.Status "in_progress") (.IsProvisionalWinner $fg)}}
                         {{$isLiveLosing := and (eq $fg.Status "in_progress") (.IsProvisionalLoser $fg)}}
 
-                        <div x-show="matchesSearch('{{.User.Username}}') && matchesTab({{if $isUserAway}}true{{else}}false{{end}}, {{if $isUserHome}}true{{else}}false{{end}}, {{if $isDirectRival}}true{{else}}false{{end}}, {{if $isAlly}}true{{else}}false{{end}})"
+                        <div data-live-key="rival-{{.User.ID}}" x-show="matchesSearch('{{.User.Username}}') && matchesTab({{if $isUserAway}}true{{else}}false{{end}}, {{if $isUserHome}}true{{else}}false{{end}}, {{if $isDirectRival}}true{{else}}false{{end}}, {{if $isAlly}}true{{else}}false{{end}})"
                              class="p-3 rounded-xl border transition-all relative flex flex-col justify-between gap-2.5 
                                     {{if $isCurrent}}bg-cyan-950/25 border-cyan-500/50 ring-1 ring-cyan-500/30 shadow-md{{else if $isUserAway}}bg-zinc-900/60 border-zinc-800/90 hover:border-cyan-500/30{{else if $isUserHome}}bg-zinc-900/60 border-zinc-800/90 hover:border-amber-500/30{{else}}bg-zinc-900/30 border-zinc-800/40{{end}}">
                             
@@ -1930,10 +1931,10 @@
                 <div class="p-3.5 sm:p-4 border-t border-zinc-800/90 bg-zinc-900/90 flex items-center justify-between gap-3 text-xs">
                     <div class="text-[11px] font-mono text-zinc-400 flex items-center space-x-2">
                         <span>Total: <strong class="text-white">{{len .FeaturedPicks}}</strong> participantes</span>
-                        <span>•</span>
-                        <span class="text-cyan-400 font-semibold">{{$fg.AwayPickCount}} {{$fg.AwayTeam.Code}}</span>
-                        <span>/</span>
-                        <span class="text-amber-400 font-semibold">{{$fg.HomePickCount}} {{$fg.HomeTeam.Code}}</span>
+                        {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span>•</span>{{end}}
+                        {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span class="text-cyan-400 font-semibold">{{$fg.AwayPickCount}} {{$fg.AwayTeam.Code}}</span>{{end}}
+                        {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span>/</span>{{end}}
+                        {{if or $.FeaturedGameLocked (and $.User $.User.IsAdmin)}}<span class="text-amber-400 font-semibold">{{$fg.HomePickCount}} {{$fg.HomeTeam.Code}}</span>{{end}}
                     </div>
 
                     <button type="button"
@@ -2204,8 +2205,11 @@
                     {{end}}
 
                     <!-- Game Card Actions: Stats Modal & Rivals Drawer -->
-                    <div x-data="{ openCommunity: false }" class="mt-2.5 pt-2.5 border-t border-zinc-900/90 space-y-2">
-                        {{$isGameLocked := $g.IsGameOrWeekLocked $.CurrentTime $.LockMode nil}}
+                    <div data-live-key="drawer-{{$g.ID}}" x-data="communityDrawer()"
+                         @nfl-week-updated.window="refreshCommunity()"
+                         @online.window="refreshCommunity()"
+                         @visibilitychange.document="refreshCommunity()" class="mt-2.5 pt-2.5 border-t border-zinc-900/90 space-y-2">
+                        {{$isGameLocked := $g.IsGameOrWeekLocked $.CurrentTime $.LockMode $.FirstKickoff}}
                         {{if and (gt $g.TotalPicks 0) (or $isGameLocked (and $.User $.User.IsAdmin))}}
                             <!-- Mini Visual Consensus Split Bar -->
                             <div class="space-y-1">
@@ -2244,9 +2248,11 @@
 
                             <!-- Toggle Rivals Drawer Button -->
                             <button type="button" 
-                                    @click.prevent="openCommunity = !openCommunity; if (openCommunity) { if (!window.__openDrawers) window.__openDrawers = new Set(); window.__openDrawers.add({{$g.ID}}); window.__rivalsOpen = true; if (!$el.dataset.loaded) { htmx.trigger($el, 'load-community'); $el.dataset.loaded = 'true'; } } else { if (window.__openDrawers) { window.__openDrawers.delete({{$g.ID}}); if (window.__openDrawers.size === 0) window.__rivalsOpen = false; } }"
+                                    x-ref="communityButton" data-community-toggle :aria-expanded="openCommunity"
+                                    @click.prevent="toggleCommunity()"
+                                    hx-request='{"timeout":10000}'
                                     hx-get="/picks/community/{{$g.ID}}"
-                                    hx-target="#live-community-{{$g.ID}}"
+                                    aria-controls="live-community-{{$g.ID}}" hx-target="#live-community-{{$g.ID}}"
                                     hx-swap="innerHTML"
                                     hx-trigger="load-community"
                                     class="flex-1 flex items-center justify-between px-3 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-850 border border-zinc-800/80 hover:border-cyan-500/40 text-[11px] font-semibold text-zinc-300 hover:text-white transition-all cursor-pointer group">
@@ -2264,11 +2270,12 @@
                         </div>
 
                         <div x-show="openCommunity" x-cloak class="pt-2 border-t border-zinc-900">
-                            <div id="live-community-{{$g.ID}}" class="space-y-1.5 text-xs text-zinc-300">
-                                <div class="py-3 text-center text-zinc-500 text-xs">
-                                    <i class="fa-solid fa-spinner fa-spin mr-1 text-cyan-400"></i> Cargando pronósticos de rivales...
-                                </div>
+                            <div x-show="failed" role="alert" class="p-3 text-xs text-amber-300">
+                                No se pudieron actualizar los pronósticos.
+                                <button type="button" class="font-bold underline p-2" @click="refreshCommunity()" :disabled="loading">Reintentar</button>
                             </div>
+                            <div x-show="loading && initialLoad" role="status" class="text-xs text-zinc-400">Actualizando pronósticos…</div>
+                            <div id="live-community-{{$g.ID}}" data-community-list :aria-busy="loading" class="space-y-1.5 text-xs text-zinc-300"></div>
                         </div>
                     </div>
 

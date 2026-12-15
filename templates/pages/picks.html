@@ -745,13 +745,11 @@
                 </div>
             </div>
 
-            <div id="games-grid" 
+            <div id="games-grid" data-live-update data-week="{{.SelectedWeek.WeekNumber}}"
                  {{if .IsFullWeekLocked}}
                  hx-get="/picks?week={{.SelectedWeek.WeekNumber}}"
-                 hx-select="#games-grid"
-                 hx-target="#games-grid"
-                 hx-swap="outerHTML"
-                 hx-trigger="nfl-week-updated from:window [!window.__modalOpen], every 45s [!window.__modalOpen]"
+                 hx-swap="none" hx-disinherit="hx-swap"
+                 hx-trigger="nfl-week-updated[!window.__modalOpen] from:window, every 45s [!window.__modalOpen]"
                  {{end}}
                  class="grid gap-3.5 transition-all pb-24 sm:pb-0"
                  :class="viewMode === 'compact' ? 'grid-cols-1 !gap-2 max-w-3xl mx-auto' : (viewMode === 'focus' ? 'grid-cols-1 max-w-2xl mx-auto' : 'grid-cols-1 lg:grid-cols-2')">
