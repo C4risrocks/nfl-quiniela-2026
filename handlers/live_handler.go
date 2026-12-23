@@ -261,7 +261,7 @@ func (h *LiveHandler) buildLiveData(r *http.Request) (*LiveViewData, error) {
 	// 3. Otherwise, upcoming game closest to current time
 	if featuredGame == nil {
 		for _, g := range games {
-			if g.Status != "final" {
+			if !g.IsTerminal() {
 				featuredGame = g
 				break
 			}

@@ -69,6 +69,7 @@
                 <option value="scheduled" {{if eq .Game.Status "scheduled"}}selected{{end}}>Programado</option>
                 <option value="in_progress" {{if eq .Game.Status "in_progress"}}selected{{end}}>En Juego</option>
                 <option value="final" {{if eq .Game.Status "final"}}selected{{end}}>Finalizado</option>
+                <option value="cancelled" {{if eq .Game.Status "cancelled"}}selected{{end}}>Cancelado</option>
             </select>
 
             <button type="submit" 
@@ -83,7 +84,7 @@
     <div class="flex items-center justify-between pt-2 border-t border-zinc-800/60 text-xs">
         <!-- Tiebreaker Toggle -->
         <button hx-post="/admin/games/toggle-tiebreaker"
-                hx-vals='{"game_id": "{{.Game.ID}}", "view": "card"}'
+                hx-vals='{"game_id": "{{.Game.ID}}", "view": "card", "is_tiebreaker": "{{if .Game.IsTiebreaker}}false{{else}}true{{end}}"}'
                 hx-target="#admin-game-card-{{.Game.ID}}"
                 hx-swap="outerHTML"
                 class="px-3 py-1 rounded-lg text-[10px] font-mono font-medium border transition-all cursor-pointer {{if .Game.IsTiebreaker}}bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold{{else}}bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white{{end}}">

@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,17 +101,17 @@ func (h *AdminHandler) ShowAdmin(w http.ResponseWriter, r *http.Request) {
 	featureFlags, _ := h.repo.ListFeatureFlags()
 
 	h.renderer.RenderPage(w, "admin.html", map[string]interface{}{
-		"ActiveNav":          "admin",
-		"User":               user,
-		"Weeks":              weeks,
-		"SelectedWeek":       selectedWeek,
-		"ActiveWeek":         activeWeek,
-		"Games":              games,
-		"Users":              users,
-		"UserSummaries":      userSummaries,
-		"ScoringConfig":      scoringCfg,
-		"PendingUsers":       pendingUsers,
-		"PendingCount":       len(pendingUsers),
+		"ActiveNav":           "admin",
+		"User":                user,
+		"Weeks":               weeks,
+		"SelectedWeek":        selectedWeek,
+		"ActiveWeek":          activeWeek,
+		"Games":               games,
+		"Users":               users,
+		"UserSummaries":       userSummaries,
+		"ScoringConfig":       scoringCfg,
+		"PendingUsers":        pendingUsers,
+		"PendingCount":        len(pendingUsers),
 		"SyncStatus":          syncStatus,
 		"FeatureFlags":        featureFlags,
 		"RegistrationEnabled": h.repo.IsRegistrationEnabled(),
@@ -332,15 +333,29 @@ func (h *AdminHandler) SaveGameScore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := r.FormValue("status")
-	if status != "in_progress" && status != "final" {
-		status = "scheduled"
+	if status != db.GameStatusInProgress && status != db.GameStatusFinal && status != db.GameStatusCancelled {
+		status = db.GameStatusScheduled
 	}
 
 	statusDetail := ""
-	if status == "final" {
+	switch status {
+	case db.GameStatusFinal:
 		statusDetail = "Final"
-	} else if status == "in_progress" {
+	case db.GameStatusInProgress:
 		statusDetail = "En Juego"
+	case db.GameStatusCancelled:
+		// A cancelled game never scores: drop any score so no pick can be graded on it.
+		statusDetail = "Cancelado"
+		homeScore, awayScore = nil, nil
+	}
+
+	if status != game.Status {
+		actor := "unknown"
+		if u := auth.GetUserFromContext(r.Context()); u != nil {
+			actor = fmt.Sprintf("%s (#%d)", u.Username, u.ID)
+		}
+		log.Printf("[Admin][Audit] %s changed game #%d (espn %s, week #%d) status %s -> %s",
+			actor, gameID, game.ESPNGameID, game.WeekID, game.Status, status)
 	}
 
 	if err := h.repo.UpdateGameScoreAndStatus(gameID, homeScore, awayScore, status, statusDetail); err != nil {
@@ -364,7 +379,11 @@ func (h *AdminHandler) SaveGameScore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Recalculate leaderboard for this week
-	_ = h.calculator.CalculateWeekScores(game.WeekID)
+	if err := h.calculator.CalculateWeekScores(game.WeekID); err != nil {
+		log.Printf("[Admin] calculating week %d: %v", game.WeekID, err)
+		http.Error(w, "No se pudo recalcular la jornada.", http.StatusInternalServerError)
+		return
+	}
 
 	updatedGame, _ := h.repo.GetGameByID(gameID)
 
@@ -464,14 +483,29 @@ func (h *AdminHandler) ToggleTiebreaker(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// The client sends the desired state ("is_tiebreaker"), which makes the request idempotent:
+	// retrying after a failed recalculation re-applies the same value instead of flipping it back.
+	// Requests without the field keep the legacy toggle behaviour.
 	newTiebreakerState := !game.IsTiebreaker
-	if err := h.repo.SetGameTiebreaker(gameID, newTiebreakerState); err != nil {
-		http.Error(w, "Error toggling tiebreaker", http.StatusInternalServerError)
+	if desired := r.FormValue("is_tiebreaker"); desired != "" {
+		parsed, perr := strconv.ParseBool(desired)
+		if perr != nil {
+			http.Error(w, "Invalid is_tiebreaker value", http.StatusBadRequest)
+			return
+		}
+		newTiebreakerState = parsed
+	}
+	if err := h.repo.SetAdminTiebreaker(gameID, game.WeekID, newTiebreakerState); err != nil {
+		http.Error(w, "Error saving tiebreaker configuration", http.StatusInternalServerError)
 		return
 	}
 
 	// Recalculate leaderboard
-	_ = h.calculator.CalculateWeekScores(game.WeekID)
+	if err := h.calculator.CalculateWeekScores(game.WeekID); err != nil {
+		log.Printf("[Admin] calculating week %d: %v", game.WeekID, err)
+		http.Error(w, "No se pudo recalcular la jornada.", http.StatusInternalServerError)
+		return
+	}
 
 	if h.broker != nil {
 		h.broker.Broadcast(fmt.Sprintf("game-%d", gameID), fmt.Sprintf(`{"game_id": %d, "is_tiebreaker": %v}`, gameID, newTiebreakerState))
@@ -572,7 +606,6 @@ func (h *AdminHandler) SendWeeklyRecap(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, `<div class="p-3.5 rounded-xl bg-yellow-500/10 border border-yellow-500/25 text-yellow-300 text-xs flex items-center space-x-2.5 shadow-sm"><i class="fa-solid fa-trophy text-yellow-400 text-base"></i><span>¡Éxito! Se despacharon <strong>%d</strong> resúmenes semanales (notificación interna y correo).</span></div>`, count)
 }
-
 
 func (h *AdminHandler) ShowUserPicks(w http.ResponseWriter, r *http.Request) {
 	targetUserID, err := strconv.ParseInt(chi.URLParam(r, "userId"), 10, 64)

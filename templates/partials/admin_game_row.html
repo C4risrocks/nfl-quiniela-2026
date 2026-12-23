@@ -45,6 +45,7 @@
                 <option value="scheduled" {{if eq .Game.Status "scheduled"}}selected{{end}}>Programado</option>
                 <option value="in_progress" {{if eq .Game.Status "in_progress"}}selected{{end}}>En Juego</option>
                 <option value="final" {{if eq .Game.Status "final"}}selected{{end}}>Finalizado</option>
+                <option value="cancelled" {{if eq .Game.Status "cancelled"}}selected{{end}}>Cancelado</option>
             </select>
 
             <button type="submit" class="px-2.5 py-1 bg-white hover:bg-zinc-200 text-black rounded text-xs font-semibold transition-colors shadow-sm" title="Guardar cambios">
@@ -59,7 +60,7 @@
             
             <!-- Tiebreaker Toggle -->
             <button hx-post="/admin/games/toggle-tiebreaker"
-                    hx-vals='{"game_id": "{{.Game.ID}}"}'
+                    hx-vals='{"game_id": "{{.Game.ID}}", "is_tiebreaker": "{{if .Game.IsTiebreaker}}false{{else}}true{{end}}"}'
                     hx-target="#admin-game-row-{{.Game.ID}}"
                     hx-swap="outerHTML"
                     class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium border transition-all {{if .Game.IsTiebreaker}}bg-amber-500/10 text-amber-300 border-amber-500/30{{else}}bg-zinc-900 text-zinc-500 border-zinc-800 hover:text-zinc-300{{end}}">
