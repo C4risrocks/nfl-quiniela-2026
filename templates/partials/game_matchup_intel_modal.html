@@ -276,13 +276,13 @@
                         <div class="text-center">
                             <span class="text-[10px] font-mono text-zinc-400 block">{{.Intel.AwayTeam.Code}} Proyectado</span>
                             <span class="text-2xl font-black font-mono text-white">{{.Intel.Forecast.ProjAwayScore}}</span>
-                            <span class="text-[11px] font-mono text-indigo-300 block">{{printf "%.1f" (mulF .Intel.Forecast.AwayWinProb 100)}}% Victoria</span>
+                            <span class="text-[11px] font-mono text-indigo-300 block">{{printf "%.1f" (mulF .Intel.Forecast.EloAwayProb 100)}}% Victoria</span>
                         </div>
                         <span class="text-zinc-600 font-black text-lg">-</span>
                         <div class="text-center">
                             <span class="text-[10px] font-mono text-zinc-400 block">{{.Intel.HomeTeam.Code}} Proyectado</span>
                             <span class="text-2xl font-black font-mono text-white">{{.Intel.Forecast.ProjHomeScore}}</span>
-                            <span class="text-[11px] font-mono text-indigo-300 block">{{printf "%.1f" (mulF .Intel.Forecast.HomeWinProb 100)}}% Victoria</span>
+                            <span class="text-[11px] font-mono text-indigo-300 block">{{printf "%.1f" (mulF .Intel.Forecast.EloHomeProb 100)}}% Victoria</span>
                         </div>
                     </div>
                 </div>

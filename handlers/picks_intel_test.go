@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -106,23 +108,48 @@ func TestPicksDecisionIntel_BatchEnrichmentAndRender(t *testing.T) {
 
 	// 3. Test Single Game Intel Endpoint
 	statsHandler := NewStatsHandler(repo, renderer, 2026)
-	reqModal := httptest.NewRequest(http.MethodGet, "/games/1/intel", nil)
-	chiCtx := chi.NewRouteContext()
-	chiCtx.URLParams.Add("gameId", "1")
-	reqModal = reqModal.WithContext(context.WithValue(reqModal.Context(), chi.RouteCtxKey, chiCtx))
-
-	recModal := httptest.NewRecorder()
-	statsHandler.MatchupIntelModal(recModal, reqModal)
-
-	if recModal.Code != http.StatusOK {
-		t.Fatalf("Expected HTTP 200 from MatchupIntelModal, got %d: %s", recModal.Code, recModal.Body.String())
+	router := chi.NewRouter()
+	router.Get("/games/{gameId}/intel", statsHandler.MatchupIntelModal)
+	renderModal := func(t *testing.T) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/games/"+strconv.FormatInt(firstGame.ID, 10)+"/intel", nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("MatchupIntelModal returned %d: %s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	modalBody := renderModal(t)
+	if !strings.Contains(modalBody, "Matchup Intel") || !strings.Contains(modalBody, "activeTab") || strings.Contains(modalBody, "% Victoria") {
+		t.Fatal("expected a working modal without projections for a game with no forecast")
 	}
 
-	modalBody := recModal.Body.String()
-	if !strings.Contains(modalBody, "Matchup Intel") {
-		t.Errorf("Expected 'Matchup Intel' in modal body")
+	// A saved forecast enables a separate template branch, even without market odds.
+	if _, err := database.Exec(`INSERT INTO game_forecasts
+ (game_id, elo_home_prob, elo_away_prob, proj_home_score, proj_away_score, predicted_winner_id, espn_available)
+ VALUES (?, 0.376, 0.624, 17, 24, ?, 0)`, firstGame.ID, firstGame.AwayTeamID); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(modalBody, "activeTab") {
-		t.Errorf("Expected activeTab state in modal body")
+	for _, status := range []string{"scheduled", "in_progress", "final"} {
+		t.Run(status, func(t *testing.T) {
+			kickoff := time.Now().UTC().Add(-24 * time.Hour)
+			if status == "scheduled" {
+				kickoff = time.Now().UTC().Add(24 * time.Hour)
+			}
+			if _, err := database.Exec("UPDATE games SET status=?, kickoff_time=?, is_locked=0 WHERE id=?", status, kickoff.Format("2006-01-02 15:04:05"), firstGame.ID); err != nil {
+				t.Fatal(err)
+			}
+			body := renderModal(t)
+			_, away, found := strings.Cut(body, firstGame.AwayTeam.Code+" Proyectado")
+			away, home, hasHome := strings.Cut(away, firstGame.HomeTeam.Code+" Proyectado")
+			if !found || !hasHome || !strings.Contains(away, ">24</span>") || !strings.Contains(away, "62.4% Victoria") || !strings.Contains(home, ">17</span>") || !strings.Contains(home, "37.6% Victoria") {
+				t.Error("incorrect score or win probability for visiting or home team")
+			}
+			visible := status != "scheduled"
+			if strings.Contains(body, "Tendencia de la Quiniela") != visible || strings.Contains(body, "La tendencia se mostrará al cierre") == visible {
+				t.Error("unexpected community visibility")
+			}
+		})
 	}
 }
